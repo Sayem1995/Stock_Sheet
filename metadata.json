@@ -1,0 +1,6 @@
+{
+  "name": "StockSheet — Inventory & Order Manager",
+  "description": "Wholesale and retail inventory management and purchase order builder for Cali, YME, and Geek Bar product lines.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

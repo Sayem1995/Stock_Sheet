@@ -1,0 +1,548 @@
+import {
+  ChevronDown,
+  Minus,
+  Pencil,
+  Plus,
+  PlusCircle,
+  ShoppingBag,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { InventoryItem } from '../types/inventory';
+import { getDepartmentTheme } from '../utils/departmentTheme';
+import { parseNonNegativeInt } from '../utils/inventory';
+
+interface OrderCatalogGridProps {
+  items: InventoryItem[];
+  selectedDepartment: string;
+  selectedBrand: string;
+  searchQuery?: string;
+  onUpdateOrderQty: (id: string, qty: number) => void;
+  onEditItem: (item: InventoryItem) => void;
+  onDeleteItem: (item: InventoryItem) => void;
+  onQuickAddInGroup: (department: string, brand: string) => void;
+  onResetFilters: () => void;
+}
+
+interface SubcategoryGroup {
+  key: string;
+  department: string;
+  brand: string;
+  items: InventoryItem[];
+}
+
+interface CategoryGroup {
+  department: string;
+  subcategories: SubcategoryGroup[];
+}
+
+export function OrderCatalogGrid({
+  items,
+  selectedDepartment,
+  selectedBrand,
+  searchQuery = '',
+  onUpdateOrderQty,
+  onEditItem,
+  onDeleteItem,
+  onQuickAddInGroup,
+  onResetFilters,
+}: OrderCatalogGridProps) {
+  // Group items hierarchically: Category -> Subcategory -> Items
+  const categoryGroups = useMemo<CategoryGroup[]>(() => {
+    const deptMap = new Map<string, Map<string, SubcategoryGroup>>();
+
+    for (const item of items) {
+      let subMap = deptMap.get(item.department);
+      if (!subMap) {
+        subMap = new Map<string, SubcategoryGroup>();
+        deptMap.set(item.department, subMap);
+      }
+
+      const key = `${item.department}:::${item.brand}`;
+      let group = subMap.get(key);
+      if (!group) {
+        group = {
+          key,
+          department: item.department,
+          brand: item.brand,
+          items: [],
+        };
+        subMap.set(key, group);
+      }
+      group.items.push(item);
+    }
+
+    return Array.from(deptMap.entries()).map(([department, subMap]) => ({
+      department,
+      subcategories: Array.from(subMap.values()),
+    }));
+  }, [items]);
+
+  // Strict single-open state:
+  // Only ONE category list open at a time, and only ONE subcategory product panel open in front at a time
+  const [openCategory, setOpenCategory] = useState<string | null>(null);
+  const [openSubcategoryKey, setOpenSubcategoryKey] = useState<string | null>(null);
+  const prevDepartmentRef = useRef<string>(selectedDepartment);
+  const prevBrandRef = useRef<string>(selectedBrand);
+  const frontBodyRef = useRef<HTMLDivElement>(null);
+
+  const isSearching = searchQuery.trim().length > 0;
+
+  // Sync open category & subcategory cleanly without auto-expanding the first subcategory by default
+  useEffect(() => {
+    const departmentChanged = prevDepartmentRef.current !== selectedDepartment;
+    const brandChanged = prevBrandRef.current !== selectedBrand;
+    prevDepartmentRef.current = selectedDepartment;
+    prevBrandRef.current = selectedBrand;
+
+    if (categoryGroups.length === 0) {
+      setOpenCategory(null);
+      setOpenSubcategoryKey(null);
+      return;
+    }
+
+    const firstCat = categoryGroups[0];
+
+    if (selectedDepartment !== 'ALL') {
+      const targetCat =
+        categoryGroups.find((c) => c.department === selectedDepartment) ?? firstCat;
+      setOpenCategory(targetCat.department);
+
+      if (selectedBrand !== 'ALL' && (brandChanged || departmentChanged)) {
+        const targetSub = targetCat.subcategories.find((s) => s.brand === selectedBrand);
+        setOpenSubcategoryKey(targetSub ? targetSub.key : null);
+      } else if (departmentChanged) {
+        setOpenSubcategoryKey(null);
+      } else {
+        setOpenSubcategoryKey((prev) =>
+          prev && targetCat.subcategories.some((s) => s.key === prev) ? prev : null
+        );
+      }
+      return;
+    }
+
+    if (isSearching) {
+      setOpenCategory(firstCat.department);
+      return;
+    }
+
+    if (departmentChanged) {
+      setOpenCategory(null);
+      setOpenSubcategoryKey(null);
+      return;
+    }
+
+    setOpenCategory((prev) =>
+      prev && categoryGroups.some((c) => c.department === prev) ? prev : null
+    );
+    setOpenSubcategoryKey((prev) => {
+      const allSubs = categoryGroups.flatMap((c) => c.subcategories);
+      return prev && allSubs.some((s) => s.key === prev) ? prev : null;
+    });
+  }, [categoryGroups, selectedDepartment, selectedBrand, isSearching]);
+
+  // Close the front product overlay cleanly on Escape
+  useEffect(() => {
+    if (!openSubcategoryKey) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpenSubcategoryKey(null);
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [openSubcategoryKey]);
+
+  // Always start scrolled at the top when opening a subcategory in the front
+  useEffect(() => {
+    if (openSubcategoryKey && frontBodyRef.current) {
+      frontBodyRef.current.scrollTop = 0;
+    }
+  }, [openSubcategoryKey]);
+
+  const activeSubcategoryGroup = useMemo<SubcategoryGroup | null>(() => {
+    if (!openSubcategoryKey) return null;
+    for (const cat of categoryGroups) {
+      const match = cat.subcategories.find((s) => s.key === openSubcategoryKey);
+      if (match) return match;
+    }
+    return null;
+  }, [categoryGroups, openSubcategoryKey]);
+
+  const handleToggleCategory = (department: string) => {
+    setOpenCategory((prev) => {
+      setOpenSubcategoryKey(null);
+      if (prev === department) {
+        return null;
+      }
+      // Opening a new category closes the previous one and keeps subcategories collapsed until clicked
+      return department;
+    });
+  };
+
+  const handleToggleSubcategory = (subKey: string) => {
+    setOpenSubcategoryKey((prev) => (prev === subKey ? null : subKey));
+  };
+
+  if (items.length === 0) {
+    return (
+      <div className="ios-glass-panel rounded-3xl border py-14 px-6 text-center">
+        <div className="w-12 h-12 rounded-2xl bg-indigo-100/80 text-indigo-600 flex items-center justify-center mx-auto mb-3 ring-1 ring-white/80">
+          <ShoppingBag className="w-5 h-5" aria-hidden="true" />
+        </div>
+        <p className="text-sm font-bold text-slate-900">
+          {selectedBrand !== 'ALL'
+            ? `No items in "${selectedBrand}" yet`
+            : 'No items match your current filter'}
+        </p>
+        <p className="mt-1 text-xs text-slate-600 max-w-sm mx-auto">
+          {selectedBrand !== 'ALL' && selectedDepartment !== 'ALL'
+            ? 'Add your first item to this subcategory or switch back to all subcategories.'
+            : 'Try clearing your search text or choosing another category.'}
+        </p>
+        <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+          {selectedDepartment !== 'ALL' && selectedBrand !== 'ALL' && (
+            <button
+              type="button"
+              onClick={() => onQuickAddInGroup(selectedDepartment, selectedBrand)}
+              className="inline-flex items-center gap-1.5 px-4 min-h-[42px] text-xs font-semibold text-white bg-indigo-600/95 rounded-2xl hover:bg-indigo-700 shadow-sm transition-colors"
+            >
+              <Plus className="w-4 h-4" aria-hidden="true" />
+              <span>Add Item to {selectedBrand}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onResetFilters}
+            className="inline-flex items-center px-4 min-h-[42px] text-xs font-semibold text-slate-700 bg-white/75 hover:bg-white border border-white/85 rounded-2xl transition-colors"
+          >
+            Reset Filters
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const renderProductCard = (
+    item: InventoryItem,
+    theme: ReturnType<typeof getDepartmentTheme>,
+    inFrontPanel: boolean
+  ) => {
+    const isOrdering = item.orderQty > 0;
+    return (
+      <div
+        key={item.id}
+        className={`rounded-2xl transition-all duration-150 flex flex-col justify-between p-3.5 gap-3 ${
+          isOrdering
+            ? `border ${theme.activeCardBg} ${theme.activeCardBorder} shadow-sm ring-1 ring-inset ring-white/80`
+            : inFrontPanel
+              ? 'bg-white border border-slate-200/85 shadow-xs hover:shadow-sm hover:border-slate-300/85'
+              : 'ios-glass-card'
+        }`}
+      >
+        <div className="flex items-start justify-between gap-2">
+          {/* Primary Tap-to-Order Item Button */}
+          <button
+            type="button"
+            data-glass="plain"
+            onClick={() => onUpdateOrderQty(item.id, item.orderQty + 1)}
+            aria-label={`Order ${item.fullName} (currently ${item.orderQty})`}
+            className={`flex-1 min-w-0 text-left rounded-xl -m-1 p-1 transition-colors focus-visible:outline-none focus-visible:ring-2 ${theme.focusRing}`}
+          >
+            <div className="text-sm font-semibold text-slate-900 leading-snug break-words">
+              {item.flavor}
+            </div>
+            {item.notes && (
+              <div className="mt-0.5 text-xs text-slate-600 truncate">{item.notes}</div>
+            )}
+          </button>
+
+          {/* Edit & Delete Icon Controls */}
+          <div className="flex items-center gap-0.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => onEditItem(item)}
+              aria-label={`Edit ${item.fullName}`}
+              className="w-9 h-9 sm:w-7 sm:h-7 inline-flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-950 hover:bg-slate-100/80 transition-colors"
+            >
+              <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onDeleteItem(item)}
+              aria-label={`Delete ${item.fullName}`}
+              className="w-9 h-9 sm:w-7 sm:h-7 inline-flex items-center justify-center rounded-xl text-slate-500 hover:text-rose-700 hover:bg-rose-50/80 transition-colors"
+            >
+              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+
+        {/* Bottom Interactive Order Action Bar */}
+        {isOrdering ? (
+          <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/60">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => onUpdateOrderQty(item.id, Math.max(0, item.orderQty - 1))}
+                aria-label={`Decrease order quantity for ${item.fullName}`}
+                className="w-10 h-10 sm:w-8 sm:h-8 inline-flex items-center justify-center rounded-xl bg-white border border-slate-200/90 text-slate-700 hover:bg-slate-50 shadow-xs active:scale-95 transition-transform"
+              >
+                <Minus className="w-4 h-4 sm:w-3.5 sm:h-3.5" aria-hidden="true" />
+              </button>
+
+              <input
+                type="number"
+                min={0}
+                inputMode="numeric"
+                value={item.orderQty}
+                onChange={(e) =>
+                  onUpdateOrderQty(item.id, parseNonNegativeInt(e.target.value))
+                }
+                aria-label={`Order quantity for ${item.fullName}`}
+                className={`w-14 h-10 sm:w-12 sm:h-8 text-center font-mono text-sm sm:text-xs font-bold tabular-nums rounded-xl border bg-white ${theme.activeCardBorder} text-slate-900 focus:outline-none focus:ring-2 ${theme.focusRing}`}
+              />
+
+              <button
+                type="button"
+                onClick={() => onUpdateOrderQty(item.id, item.orderQty + 1)}
+                aria-label={`Increase order quantity for ${item.fullName}`}
+                className={`w-10 h-10 sm:w-8 sm:h-8 inline-flex items-center justify-center rounded-xl ${theme.solidBg} ${theme.solidHover} ${theme.solidText} shadow-xs active:scale-95 transition-transform`}
+              >
+                <Plus className="w-4 h-4 sm:w-3.5 sm:h-3.5" aria-hidden="true" />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => onUpdateOrderQty(item.id, item.orderQty + 5)}
+              aria-label={`Add 5 more of ${item.fullName}`}
+              className={`px-2.5 h-10 sm:h-8 text-xs font-mono font-bold tabular-nums rounded-xl bg-white border border-slate-200/90 ${theme.accentText} hover:bg-slate-50 shadow-xs active:scale-95 transition-transform whitespace-nowrap`}
+            >
+              +5
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-center gap-2 pt-0.5">
+            <button
+              type="button"
+              onClick={() => onUpdateOrderQty(item.id, 1)}
+              aria-label={`Add ${item.fullName} to order`}
+              className={`flex-1 inline-flex items-center justify-center gap-1.5 min-h-[42px] sm:min-h-[34px] px-3 text-xs font-semibold rounded-xl border ${theme.softBg} ${theme.softText} ${theme.softBorder} ${theme.softHover} active:scale-[0.98] transition-all whitespace-nowrap`}
+            >
+              <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Order</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onUpdateOrderQty(item.id, 5)}
+              aria-label={`Order 5 of ${item.fullName}`}
+              className="min-h-[42px] sm:min-h-[34px] px-3 text-xs font-mono font-semibold tabular-nums rounded-xl border border-slate-200/85 bg-slate-50/90 text-slate-700 hover:bg-slate-100 hover:text-slate-950 active:scale-[0.98] transition-all whitespace-nowrap"
+            >
+              +5
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const renderSubcategoryRow = (group: SubcategoryGroup) => {
+    const theme = getDepartmentTheme(group.department);
+    const isSubOpen = openSubcategoryKey === group.key;
+
+    return (
+      <section
+        key={group.key}
+        aria-label={`${group.brand} in ${group.department}`}
+        className={`relative rounded-2xl border transition-all duration-200 ios-glass-surface-btn ${
+          isSubOpen
+            ? `bg-white/80 ${theme.softBorder}`
+            : 'bg-white/52 hover:bg-white/70 border-white/75'
+        }`}
+      >
+        {/* Single-Open Subcategory Trigger Row (Opens Products in Front Layer) */}
+        <div className="flex items-center justify-between gap-2 px-3.5 py-2.5">
+          <button
+            type="button"
+            data-glass="plain"
+            onClick={() => handleToggleSubcategory(group.key)}
+            aria-expanded={isSubOpen}
+            aria-haspopup="dialog"
+            className="flex-1 min-w-0 flex items-center gap-2.5 text-left py-0.5 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+          >
+            <ChevronDown
+              className={`w-4 h-4 shrink-0 transition-transform duration-200 ${
+                isSubOpen ? `rotate-180 ${theme.accentText}` : 'text-slate-500'
+              }`}
+              aria-hidden="true"
+            />
+            <span
+              className={`w-2.5 h-2.5 rounded-full shrink-0 ring-2 ring-white/80 ${theme.swatchBg}`}
+              aria-hidden="true"
+            />
+            <h2 className="text-sm font-bold text-slate-900 truncate">{group.brand}</h2>
+          </button>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onQuickAddInGroup(group.department, group.brand);
+            }}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border border-white/80 backdrop-blur-md ${theme.softBg} ${theme.softText} ${theme.softHover} shadow-xs transition-colors whitespace-nowrap shrink-0`}
+            aria-label={`Add item to ${group.brand}`}
+          >
+            <PlusCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span className="hidden sm:inline">Add Item</span>
+          </button>
+        </div>
+
+        {/* While actively searching, keep live search results visible inline without covering the search input */}
+        {isSearching && (
+          <div className="px-3.5 pb-3.5 pt-1 border-t border-white/70">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3 pt-2.5">
+              {group.items.map((item) => renderProductCard(item, theme, false))}
+            </div>
+          </div>
+        )}
+      </section>
+    );
+  };
+
+  const renderFrontProductOverlay = () => {
+    if (!activeSubcategoryGroup) return null;
+    const theme = getDepartmentTheme(activeSubcategoryGroup.department);
+
+    return (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`${activeSubcategoryGroup.brand} products`}
+        onClick={() => setOpenSubcategoryKey(null)}
+        className="fixed inset-0 z-[45] flex items-end sm:items-center justify-center sm:p-6 bg-slate-900/30 backdrop-blur-[3px]"
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="w-full sm:max-w-4xl max-h-[85vh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-white/96 backdrop-blur-2xl border border-white ring-1 ring-slate-200/80 shadow-[0_28px_70px_-14px_rgba(15,23,42,0.34)] overflow-hidden"
+        >
+          {/* Front-Layer Subcategory Header */}
+          <div
+            className={`px-4 sm:px-5 py-3.5 border-b border-slate-200/75 flex items-center justify-between gap-3 shrink-0 ${theme.softBg}`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span
+                className={`w-3 h-3 rounded-full shrink-0 ring-2 ring-white ${theme.swatchBg}`}
+                aria-hidden="true"
+              />
+              <div className="min-w-0">
+                <h2 className="text-base font-bold text-slate-950 truncate leading-tight">
+                  {activeSubcategoryGroup.brand}
+                </h2>
+                <p className={`text-[11px] font-semibold truncate ${theme.accentText}`}>
+                  {activeSubcategoryGroup.department}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() =>
+                  onQuickAddInGroup(activeSubcategoryGroup.department, activeSubcategoryGroup.brand)
+                }
+                className={`inline-flex items-center gap-1.5 px-3 min-h-[36px] text-xs font-semibold rounded-xl border border-white/85 bg-white/85 hover:bg-white ${theme.softText} shadow-xs transition-colors whitespace-nowrap`}
+                aria-label={`Add item to ${activeSubcategoryGroup.brand}`}
+              >
+                <PlusCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>Add Item</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setOpenSubcategoryKey(null)}
+                aria-label={`Close ${activeSubcategoryGroup.brand} products`}
+                className="w-9 h-9 inline-flex items-center justify-center rounded-xl bg-white/85 hover:bg-white text-slate-700 hover:text-slate-950 border border-white/85 shadow-xs transition-colors"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+
+          {/* Front-Layer Scrollable Product Cards Grid */}
+          <div ref={frontBodyRef} className="flex-1 overflow-y-auto p-4 sm:p-5 bg-slate-50/60">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {activeSubcategoryGroup.items.map((item) => renderProductCard(item, theme, true))}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  // When viewing a specific category, render its subcategories directly as single-open dropdown triggers
+  if (selectedDepartment !== 'ALL' && categoryGroups.length === 1) {
+    return (
+      <>
+        <div className="space-y-2.5">
+          {categoryGroups[0].subcategories.map((group) => renderSubcategoryRow(group))}
+        </div>
+        {renderFrontProductOverlay()}
+      </>
+    );
+  }
+
+  // When viewing All Categories, render Categories as single-open dropdown lists,
+  // each containing its Subcategories (whose products open cleanly in front)
+  return (
+    <>
+      <div className="space-y-3">
+        {categoryGroups.map((cat) => {
+          const theme = getDepartmentTheme(cat.department);
+          const isCatOpen = openCategory === cat.department;
+
+          return (
+            <div
+              key={cat.department}
+              className={`relative rounded-3xl border transition-all duration-200 ios-glass-surface-btn ${
+                isCatOpen
+                  ? `bg-white/65 ${theme.softBorder}`
+                  : 'bg-white/48 hover:bg-white/68 border-white/75'
+              }`}
+            >
+              <button
+                type="button"
+                data-glass="plain"
+                onClick={() => handleToggleCategory(cat.department)}
+                aria-expanded={isCatOpen}
+                className="w-full flex items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span
+                    className={`w-3 h-3 rounded-full shrink-0 ring-2 ring-white ${theme.swatchBg}`}
+                    aria-hidden="true"
+                  />
+                  <span className="text-sm font-bold text-slate-900 truncate">{cat.department}</span>
+                </div>
+                <ChevronDown
+                  className={`w-4 h-4 shrink-0 transition-transform duration-200 ${
+                    isCatOpen ? `rotate-180 ${theme.accentText}` : 'text-slate-500'
+                  }`}
+                  aria-hidden="true"
+                />
+              </button>
+
+              {isCatOpen && (
+                <div className="px-3 pb-3 pt-1 space-y-2 border-t border-white/70">
+                  {cat.subcategories.map((group) => renderSubcategoryRow(group))}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {renderFrontProductOverlay()}
+    </>
+  );
+}

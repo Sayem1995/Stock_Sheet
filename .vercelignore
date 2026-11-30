@@ -1,0 +1,6 @@
+# Exclude the local/AI Studio Express dev entrypoint from Vercel builds so
+# Vercel never misdetects Express instead of Vite + /api serverless functions.
+# Note: keep server/voiceAssistantCore.ts included because api/ imports it.
+server.ts
+.aistudio/
+.playwright-cli/
