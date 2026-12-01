@@ -314,12 +314,159 @@
         }
       },
       "required": ["ownerId", "quantities", "createdAt", "updatedAt"]
+    },
+    "StoreMember": {
+      "title": "Store Member",
+      "description": "Active team member authorized to collaborate on a store workspace in real time without sharing Google credentials. Contains no email PII.",
+      "type": "object",
+      "properties": {
+        "storeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent StoreWorkspace document ID (store owner UID)."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the store owner."
+        },
+        "memberUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the team member."
+        },
+        "inviteId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Authorizing StoreInvite document ID."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["member"],
+          "description": "Assigned store team role."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120,
+          "description": "Display label for the team member."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the member joined."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest update."
+        }
+      },
+      "required": [
+        "storeId",
+        "ownerId",
+        "memberUid",
+        "inviteId",
+        "role",
+        "displayName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StoreInvite": {
+      "title": "Store Invite",
+      "description": "Private owner-issued email invitation linking an invited team member's verified Google email to a shared store workspace. Strictly readable only by the store owner or the exact invited email.",
+      "type": "object",
+      "properties": {
+        "storeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Target StoreWorkspace document ID (owner UID)."
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the store owner."
+        },
+        "ownerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Store owner display name shown to the invited member."
+        },
+        "memberEmail": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 200,
+          "description": "Lowercase verified Google email of the invited store member."
+        },
+        "memberName": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 120,
+          "description": "Display name of the invited member."
+        },
+        "memberUid": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128,
+          "description": "Populated with the member's Firebase Auth UID once activated (empty string while pending)."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["member"],
+          "description": "Role granted upon joining."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "active"],
+          "description": "Invitation lifecycle status."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when invited."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest status update."
+        }
+      },
+      "required": [
+        "storeId",
+        "ownerId",
+        "ownerName",
+        "memberEmail",
+        "memberName",
+        "memberUid",
+        "role",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
     "/stores/{storeId}": {
       "schema": { "$ref": "#/entities/StoreWorkspace" },
-      "description": "Owner-scoped store metadata holding ordered category and brand lists."
+      "description": "Store metadata holding ordered category and brand lists."
+    },
+    "/stores/{storeId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/StoreMember" },
+      "description": "Active team members authorized to collaborate on the store workspace."
     },
     "/stores/{storeId}/liveOrder/{docId}": {
       "schema": { "$ref": "#/entities/LiveOrderState" },
@@ -340,6 +487,10 @@
     "/stores/{storeId}/orders/{orderId}/lines/{lineId}": {
       "schema": { "$ref": "#/entities/OrderLine" },
       "description": "Individual product line items belonging to a logged purchase order."
+    },
+    "/storeInvites/{inviteId}": {
+      "schema": { "$ref": "#/entities/StoreInvite" },
+      "description": "Private owner-issued email invitations linking store team members to a shared store."
     }
   }
 }

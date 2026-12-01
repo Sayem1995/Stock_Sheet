@@ -10,6 +10,7 @@ import {
   LayoutGrid,
   RotateCcw,
   SlidersHorizontal,
+  Users,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -32,6 +33,9 @@ interface SidebarProps {
   onOpenManageTabs: () => void;
   onExportWorkbook: () => void;
   onRequestReset: () => void;
+  isStoreOwner: boolean;
+  teamCount: number;
+  onOpenTeam: () => void;
 }
 
 interface PopoverPosition {
@@ -56,6 +60,9 @@ export function Sidebar({
   onOpenManageTabs,
   onExportWorkbook,
   onRequestReset,
+  isStoreOwner,
+  teamCount,
+  onOpenTeam,
 }: SidebarProps) {
   // Single-open dropdown state: at most one category dropdown is open at a time.
   const [expandedDept, setExpandedDept] = useState<string | null>(null);
@@ -552,6 +559,26 @@ export function Sidebar({
             onClick={() => {
               setExpandedDept(null);
               onCloseMobile();
+              onOpenTeam();
+            }}
+            className="w-full flex items-center justify-between gap-2 px-3 min-h-[40px] text-xs font-semibold text-indigo-900 bg-indigo-100/70 hover:bg-indigo-100/95 border border-white/80 rounded-2xl transition-colors whitespace-nowrap shadow-xs"
+          >
+            <span className="flex items-center gap-2 min-w-0">
+              <Users className="w-3.5 h-3.5 shrink-0 text-indigo-600" aria-hidden="true" />
+              <span className="truncate">Store Team</span>
+            </span>
+            {teamCount > 0 && (
+              <span className="font-mono text-[11px] font-bold text-indigo-700 shrink-0">
+                {teamCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setExpandedDept(null);
+              onCloseMobile();
               onExportWorkbook();
             }}
             className="w-full flex items-center justify-center gap-2 px-3 min-h-[40px] text-xs font-semibold text-emerald-900 bg-emerald-100/70 hover:bg-emerald-100/95 border border-white/80 rounded-2xl transition-colors whitespace-nowrap shadow-xs"
@@ -560,18 +587,20 @@ export function Sidebar({
             <span>Export Excel (.xlsx)</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setExpandedDept(null);
-              onCloseMobile();
-              onRequestReset();
-            }}
-            className="w-full flex items-center justify-center gap-2 px-3 min-h-[38px] text-xs font-medium text-slate-600 hover:text-slate-950 hover:bg-white/60 rounded-2xl transition-colors whitespace-nowrap"
-          >
-            <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>Reset to Original Sheet</span>
-          </button>
+          {isStoreOwner && (
+            <button
+              type="button"
+              onClick={() => {
+                setExpandedDept(null);
+                onCloseMobile();
+                onRequestReset();
+              }}
+              className="w-full flex items-center justify-center gap-2 px-3 min-h-[38px] text-xs font-medium text-slate-600 hover:text-slate-950 hover:bg-white/60 rounded-2xl transition-colors whitespace-nowrap"
+            >
+              <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Reset to Original Sheet</span>
+            </button>
+          )}
         </div>
       </div>
     );

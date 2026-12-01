@@ -1,5 +1,5 @@
 import type { User } from 'firebase/auth';
-import { ChevronDown, Cloud, LogOut, Menu, Mic, Plus, RefreshCw, Upload } from 'lucide-react';
+import { ChevronDown, Cloud, LogOut, Menu, Mic, Plus, RefreshCw, Upload, Users } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { AppView } from '../types/inventory';
 import { getDepartmentTheme } from '../utils/departmentTheme';
@@ -11,9 +11,13 @@ interface TopBarProps {
   user: User | null;
   authReady: boolean;
   signingIn: boolean;
+  activeStoreLabel: string;
+  isSharedStore: boolean;
+  teamCount: number;
   onSignIn: () => void;
   onSignOut: () => void;
   onSyncNow: () => void;
+  onOpenTeam: () => void;
   onOpenMobileMenu: () => void;
   onOpenVoiceAssistant: () => void;
   onOpenImport: () => void;
@@ -27,9 +31,13 @@ export function TopBar({
   user,
   authReady,
   signingIn,
+  activeStoreLabel,
+  isSharedStore,
+  teamCount,
   onSignIn,
   onSignOut,
   onSyncNow,
+  onOpenTeam,
   onOpenMobileMenu,
   onOpenVoiceAssistant,
   onOpenImport,
@@ -189,13 +197,34 @@ export function TopBar({
                 </button>
 
                 {accountMenuOpen && (
-                  <div className="absolute right-0 top-full mt-2 w-60 p-2 bg-white/95 backdrop-blur-2xl border border-white/90 rounded-2xl shadow-xl z-50 space-y-1">
+                  <div className="absolute right-0 top-full mt-2 w-64 p-2 bg-white/95 backdrop-blur-2xl border border-white/90 rounded-2xl shadow-xl z-50 space-y-1">
                     <div className="px-2.5 py-2 border-b border-slate-200/70 mb-1">
                       <p className="text-xs font-bold text-slate-900 truncate">
                         {user.displayName || 'Google Account'}
                       </p>
                       <p className="text-[11px] text-slate-500 truncate">{user.email}</p>
+                      <p className="text-[11px] font-semibold text-indigo-700 mt-1 truncate">
+                        {isSharedStore ? `Shared: ${activeStoreLabel}` : activeStoreLabel}
+                      </p>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAccountMenuOpen(false);
+                        onOpenTeam();
+                      }}
+                      className="w-full flex items-center justify-between gap-2 px-2.5 min-h-[36px] text-xs font-semibold text-indigo-900 bg-indigo-50/80 hover:bg-indigo-100/90 rounded-xl transition-colors"
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        <Users className="w-3.5 h-3.5 shrink-0 text-indigo-600" aria-hidden="true" />
+                        <span className="truncate">Store Team &amp; Access</span>
+                      </span>
+                      {teamCount > 0 && (
+                        <span className="font-mono text-[11px] font-bold text-indigo-700 shrink-0">
+                          {teamCount}
+                        </span>
+                      )}
+                    </button>
                     <button
                       type="button"
                       onClick={() => {

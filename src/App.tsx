@@ -12,6 +12,7 @@ import { OrderCatalogGrid } from './components/OrderCatalogGrid';
 import { OrderHistoryView } from './components/OrderHistoryView';
 import { OrderRail } from './components/OrderRail';
 import { Sidebar } from './components/Sidebar';
+import { StoreTeamModal } from './components/StoreTeamModal';
 import { TopBar } from './components/TopBar';
 import {
   VoiceAssistantModal,
@@ -56,6 +57,15 @@ import {
   triggerCsvDownload,
   type PersistedInventoryState,
 } from './utils/storage';
+import {
+  inviteStoreMember,
+  leaveSharedStore,
+  loadPreferredStoreId,
+  removeStoreMember,
+  savePreferredStoreId,
+  subscribeToTeamInvites,
+  type StoreInviteRecord,
+} from './utils/teamSync';
 import { buildExcelWorkbookBytes, triggerWorkbookDownload } from './utils/workbook';
 
 type PendingConfirm =
@@ -91,9 +101,14 @@ export default function App() {
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [voiceModalOpen, setVoiceModalOpen] = useState(false);
   const [manageDeptsOpen, setManageDeptsOpen] = useState(false);
+  const [teamModalOpen, setTeamModalOpen] = useState(false);
   const [confirmDialog, setConfirmDialog] = useState<PendingConfirm | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [cloudSynced, setCloudSynced] = useState(false);
+  const [incomingInvites, setIncomingInvites] = useState<StoreInviteRecord[]>([]);
+  const [outgoingInvites, setOutgoingInvites] = useState<StoreInviteRecord[]>([]);
+  const [invitesReady, setInvitesReady] = useState(false);
+  const [preferredStoreId, setPreferredStoreId] = useState<string | null>(null);
   const cloudSyncRef = useRef<CloudStoreSubscription | null>(null);
 
   if (cloudFatalError) {
@@ -108,33 +123,109 @@ export default function App() {
     });
   };
 
-  useEffect(() => {
-    if (!cloudSynced) return;
-    saveInventoryState(state);
-  }, [state, cloudSynced]);
-
   const userUid = user?.uid ?? null;
 
-  // Real-time Firestore listener when signed in so all devices stay instantly in sync
+  // Live subscription to store team invitations (incoming shared stores & outgoing members)
   useEffect(() => {
-    if (!authReady || !userUid) {
+    if (!authReady || !user) {
+      setIncomingInvites([]);
+      setOutgoingInvites([]);
+      setInvitesReady(false);
+      setPreferredStoreId(null);
+      return;
+    }
+
+    setInvitesReady(false);
+    setPreferredStoreId(loadPreferredStoreId(user.uid));
+
+    const unsubscribe = subscribeToTeamInvites(user, {
+      onIncomingInvites: (invites, ready) => {
+        setIncomingInvites(invites);
+        if (ready) setInvitesReady(true);
+      },
+      onOutgoingInvites: (invites) => {
+        setOutgoingInvites(invites);
+      },
+      onMemberActivated: (invite) => {
+        setPreferredStoreId(invite.storeId);
+        savePreferredStoreId(user.uid, invite.storeId);
+        setToastMessage(`Joined ${invite.ownerName}'s store live`);
+      },
+    });
+
+    return () => {
+      unsubscribe();
+    };
+  }, [authReady, user]);
+
+  // Determine the active store workspace (defaults to invited shared store for team members, or own store for owners)
+  const activeStoreId = useMemo(() => {
+    if (!userUid || !invitesReady) return null;
+    if (preferredStoreId) {
+      if (
+        preferredStoreId === userUid ||
+        incomingInvites.some((inv) => inv.storeId === preferredStoreId)
+      ) {
+        return preferredStoreId;
+      }
+    }
+    if (incomingInvites.length > 0) {
+      return incomingInvites[0].storeId;
+    }
+    return userUid;
+  }, [userUid, invitesReady, preferredStoreId, incomingInvites]);
+
+  const isStoreOwner = Boolean(userUid && activeStoreId === userUid);
+  const activeSharedInvite = useMemo(
+    () => incomingInvites.find((inv) => inv.storeId === activeStoreId) ?? null,
+    [incomingInvites, activeStoreId]
+  );
+  const activeStoreOwnerName =
+    activeSharedInvite?.ownerName ?? (user?.displayName || 'My Store');
+  const activeStoreLabel = isStoreOwner ? 'My Store (Owner)' : `${activeStoreOwnerName}'s Store`;
+
+  useEffect(() => {
+    if (!cloudSynced || !isStoreOwner) return;
+    saveInventoryState(state);
+  }, [state, cloudSynced, isStoreOwner]);
+
+  // Real-time Firestore listener on the active store (own store OR shared team store)
+  useEffect(() => {
+    if (!authReady || !userUid || !activeStoreId) {
       cloudSyncRef.current = null;
       setCloudSynced(false);
       return;
     }
     setCloudSynced(false);
-    const subscription = subscribeToCloudStore(userUid, stateRef.current, {
-      onStateSync: (remoteState) => {
-        setState(remoteState);
+    const seedFallback = isStoreOwner ? stateRef.current : createSeedState();
+    const subscription = subscribeToCloudStore(
+      activeStoreId,
+      seedFallback,
+      {
+        onStateSync: (remoteState) => {
+          setState(remoteState);
+        },
+        onSyncReady: () => {
+          setCloudSynced(true);
+          setToastMessage(
+            isStoreOwner
+              ? 'Cloud sync active — changes update live on all devices'
+              : `Connected live to ${activeStoreOwnerName}'s store`
+          );
+        },
+        onSyncError: (err) => {
+          // If a member's access was just revoked by the owner, cleanly fall back to their own store
+          if (!isStoreOwner && userUid) {
+            setPreferredStoreId(userUid);
+            savePreferredStoreId(userUid, userUid);
+            setToastMessage('Shared store access ended — switched to your store');
+            return;
+          }
+          setCloudFatalError(err);
+        },
       },
-      onSyncReady: () => {
-        setCloudSynced(true);
-        setToastMessage('Cloud sync active — changes update live on all devices');
-      },
-      onSyncError: (err) => {
-        setCloudFatalError(err);
-      },
-    });
+      { allowSeed: isStoreOwner }
+    );
     cloudSyncRef.current = subscription;
     return () => {
       subscription.unsubscribe();
@@ -142,7 +233,7 @@ export default function App() {
         cloudSyncRef.current = null;
       }
     };
-  }, [authReady, userUid]);
+  }, [authReady, userUid, activeStoreId, isStoreOwner, activeStoreOwnerName]);
 
   useEffect(() => {
     if (!authError || !user) return;
@@ -257,8 +348,8 @@ export default function App() {
         item.id === id ? { ...item, orderQty: safe, updatedAt: now } : item
       ),
     }));
-    if (user && targetItem) {
-      runCloudMutation(() => cloudUpdateOrderQty(user.uid, targetItem, safe));
+    if (activeStoreId && targetItem) {
+      runCloudMutation(() => cloudUpdateOrderQty(activeStoreId, targetItem, safe));
     }
   };
 
@@ -301,8 +392,8 @@ export default function App() {
         },
       };
     });
-    if (user) {
-      runCloudMutation(() => cloudAddSubcategory(user.uid, department, clean));
+    if (activeStoreId) {
+      runCloudMutation(() => cloudAddSubcategory(activeStoreId, department, clean));
     }
     setActiveView('inventory');
     setSelectedDepartment(department);
@@ -360,8 +451,8 @@ export default function App() {
         : prev.items.map((item) => (item.id === savedItem.id ? savedItem : item)),
     }));
 
-    if (user) {
-      runCloudMutation(() => cloudSaveItem(user.uid, savedItem, isNew));
+    if (activeStoreId) {
+      runCloudMutation(() => cloudSaveItem(activeStoreId, savedItem, isNew));
     }
 
     setItemModalOpen(false);
@@ -416,8 +507,8 @@ export default function App() {
         ...prev,
         items: nextItems,
       }));
-      if (user) {
-        runCloudMutation(() => cloudBatchUpdateOrderQtys(user.uid, cloudUpdates));
+      if (activeStoreId) {
+        runCloudMutation(() => cloudBatchUpdateOrderQtys(activeStoreId, cloudUpdates));
       }
 
       // Jump to the first matched item's category so the updated card & Order Rail are visible
@@ -438,8 +529,8 @@ export default function App() {
       items: appliedItems,
       undo: () => {
         setState(previousSnapshot);
-        if (user && revertUpdates.length > 0) {
-          runCloudMutation(() => cloudBatchUpdateOrderQtys(user.uid, revertUpdates));
+        if (activeStoreId && revertUpdates.length > 0) {
+          runCloudMutation(() => cloudBatchUpdateOrderQtys(activeStoreId, revertUpdates));
         }
         showToast('Reverted Voice AI order update');
       },
@@ -468,8 +559,8 @@ export default function App() {
         departments: [...prev.departments, clean],
       };
     });
-    if (user) {
-      runCloudMutation(() => cloudAddDepartment(user.uid, clean));
+    if (activeStoreId) {
+      runCloudMutation(() => cloudAddDepartment(activeStoreId, clean));
     }
     setActiveView('inventory');
     setSelectedDepartment(clean);
@@ -499,10 +590,10 @@ export default function App() {
         customSubcategories: nextSubcats,
       };
     });
-    if (user) {
+    if (activeStoreId) {
       runCloudMutation(() =>
         cloudRenameDepartment(
-          user.uid,
+          activeStoreId,
           oldName,
           cleanNew,
           renamed.departments,
@@ -536,9 +627,9 @@ export default function App() {
     };
 
     setState(nextState);
-    if (user) {
+    if (activeStoreId) {
       runCloudMutation(() =>
-        cloudReplaceOrMergeCatalog(user.uid, nextState, previousItems, false)
+        cloudReplaceOrMergeCatalog(activeStoreId, nextState, previousItems, false)
       );
     }
 
@@ -592,8 +683,8 @@ export default function App() {
       ...prev,
       items: nextItems,
     }));
-    if (user && cloudUpdates.length > 0) {
-      runCloudMutation(() => cloudBatchUpdateOrderQtys(user.uid, cloudUpdates));
+    if (activeStoreId && cloudUpdates.length > 0) {
+      runCloudMutation(() => cloudBatchUpdateOrderQtys(activeStoreId, cloudUpdates));
     }
     setActiveView('orders');
     showToast(`Re-added ${record.totalUnits} units to Order List`);
@@ -634,8 +725,8 @@ export default function App() {
         ...prev,
         items: prev.items.filter((i) => i.id !== target.id),
       }));
-      if (user) {
-        runCloudMutation(() => cloudDeleteItem(user.uid, target.id));
+      if (activeStoreId) {
+        runCloudMutation(() => cloudDeleteItem(activeStoreId, target.id));
       }
       showToast(`Deleted ${target.fullName}`);
     } else if (confirmDialog.type === 'delete_department') {
@@ -653,10 +744,10 @@ export default function App() {
           customSubcategories: nextSubcats,
         };
       });
-      if (user) {
+      if (activeStoreId) {
         runCloudMutation(() =>
           cloudDeleteDepartment(
-            user.uid,
+            activeStoreId,
             dept,
             nextDepartments,
             deletedItemIds,
@@ -689,8 +780,8 @@ export default function App() {
           items: updatedItems,
           history: [record, ...prev.history],
         }));
-        if (user) {
-          runCloudMutation(() => cloudCompleteOrder(user.uid, record, receivedUpdates));
+        if (activeStoreId) {
+          runCloudMutation(() => cloudCompleteOrder(activeStoreId, record, receivedUpdates));
         }
         setPoNote('');
         setOrderDepartmentFilter('ALL');
@@ -710,8 +801,8 @@ export default function App() {
             : item
         ),
       }));
-      if (user && clearedUpdates.length > 0) {
-        runCloudMutation(() => cloudBatchUpdateOrderQtys(user.uid, clearedUpdates));
+      if (activeStoreId && clearedUpdates.length > 0) {
+        runCloudMutation(() => cloudBatchUpdateOrderQtys(activeStoreId, clearedUpdates));
       }
       showToast(
         scope === 'ALL'
@@ -719,12 +810,14 @@ export default function App() {
           : `Cleared ${scope} order quantities`
       );
     } else if (confirmDialog.type === 'reset_seed') {
+      if (!isStoreOwner || !activeStoreId) {
+        setConfirmDialog(null);
+        return;
+      }
       const previousItems = state.items;
       const seed = createSeedState();
       setState(seed);
-      if (user) {
-        runCloudMutation(() => cloudReplaceOrMergeCatalog(user.uid, seed, previousItems, true));
-      }
+      runCloudMutation(() => cloudReplaceOrMergeCatalog(activeStoreId, seed, previousItems, true));
       setSelectedDepartment('VAPES');
       setSelectedBrand('ALL');
       setOrderDepartmentFilter('ALL');
@@ -788,7 +881,7 @@ export default function App() {
     };
   }, [confirmDialog, orderItems]);
 
-  if (!authReady || (user && !cloudSynced)) {
+  if (!authReady || (user && (!invitesReady || !cloudSynced))) {
     return (
       <div className="min-h-screen relative text-slate-900 isolate flex items-center justify-center p-6">
         <div className="liquid-glass-backdrop -z-10" aria-hidden="true" />
@@ -801,7 +894,11 @@ export default function App() {
               StockSheet
             </h1>
             <p className="text-sm text-slate-600">
-              {!authReady ? 'Connecting to cloud sync...' : 'Loading your live order list...'}
+              {!authReady
+                ? 'Connecting to cloud sync...'
+                : !invitesReady
+                  ? 'Checking store team access...'
+                  : 'Loading live store order list...'}
             </p>
           </div>
         </div>
@@ -822,7 +919,7 @@ export default function App() {
               Sign in to StockSheet
             </h1>
             <p className="text-sm text-slate-600 leading-relaxed">
-              Sign in with the same Google account on every device so your order list, quantities, and catalog stay identical in real time.
+              Sign in with your own Google account. Store owners can add team members by email inside Store Team so everyone shares the same live order list without sharing passwords.
             </p>
           </div>
 
@@ -849,7 +946,7 @@ export default function App() {
           </button>
 
           <p className="text-xs text-slate-500">
-            All changes sync automatically across phones, tablets, and computers signed into the same account.
+            Invited store members connect to the store&apos;s live order list automatically after signing in with their own Google account.
           </p>
         </div>
       </div>
@@ -878,6 +975,9 @@ export default function App() {
           onOpenManageTabs={() => setManageDeptsOpen(true)}
           onExportWorkbook={handleExportWorkbook}
           onRequestReset={() => setConfirmDialog({ type: 'reset_seed' })}
+          isStoreOwner={isStoreOwner}
+          teamCount={isStoreOwner ? outgoingInvites.length : incomingInvites.length}
+          onOpenTeam={() => setTeamModalOpen(true)}
         />
 
         <div className="flex-1 min-w-0 flex flex-col pb-16 lg:pb-0">
@@ -888,6 +988,9 @@ export default function App() {
             user={user}
             authReady={authReady}
             signingIn={signingIn}
+            activeStoreLabel={activeStoreLabel}
+            isSharedStore={!isStoreOwner}
+            teamCount={isStoreOwner ? outgoingInvites.length : incomingInvites.length}
             onSignIn={() => {
               void signInWithGoogle().then((ok) => {
                 if (ok) showToast('Signed in — syncing live across all devices');
@@ -905,6 +1008,7 @@ export default function App() {
                 showToast('Synced latest orders from cloud');
               });
             }}
+            onOpenTeam={() => setTeamModalOpen(true)}
             onOpenMobileMenu={() => setMobileMenuOpen(true)}
             onOpenVoiceAssistant={() => setVoiceModalOpen(true)}
             onOpenImport={() => setImportModalOpen(true)}
@@ -1148,6 +1252,37 @@ export default function App() {
         onDeleteDepartment={(department) =>
           setConfirmDialog({ type: 'delete_department', department })
         }
+      />
+
+      <StoreTeamModal
+        open={teamModalOpen}
+        user={user}
+        activeStoreId={activeStoreId ?? user.uid}
+        activeStoreOwnerName={activeStoreOwnerName}
+        isStoreOwner={isStoreOwner}
+        outgoingInvites={outgoingInvites}
+        incomingInvites={incomingInvites}
+        onClose={() => setTeamModalOpen(false)}
+        onInviteMember={async (email, name) => {
+          await inviteStoreMember(user, email, name);
+          showToast(`Added ${email} to your Store Team`);
+        }}
+        onRemoveMember={async (invite) => {
+          await removeStoreMember(user.uid, invite);
+          showToast(`Removed ${invite.memberEmail} from your Store Team`);
+        }}
+        onSwitchStore={(nextStoreId) => {
+          setPreferredStoreId(nextStoreId);
+          savePreferredStoreId(user.uid, nextStoreId);
+          setTeamModalOpen(false);
+        }}
+        onLeaveSharedStore={async (invite) => {
+          await leaveSharedStore(user.uid, invite);
+          setPreferredStoreId(user.uid);
+          savePreferredStoreId(user.uid, user.uid);
+          setTeamModalOpen(false);
+          showToast(`Left ${invite.ownerName}'s store`);
+        }}
       />
 
       <ConfirmModal

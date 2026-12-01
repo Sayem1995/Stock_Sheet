@@ -15,11 +15,28 @@ service cloud.firestore {
     }
 
     function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string
+        && request.auth.token.email.size() >= 3
+        && request.auth.token.email.size() <= 200;
+    }
+
+    function verifiedEmailLower() {
+      return request.auth.token.email.lower();
     }
 
     function isOwner(storeId) {
       return isVerifiedUser() && request.auth.uid == storeId;
+    }
+
+    function isStoreMember(storeId) {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/stores/$(storeId)/members/$(request.auth.uid));
+    }
+
+    function canAccessStore(storeId) {
+      return isOwner(storeId) || isStoreMember(storeId);
     }
 
     function isValidId(id) {
@@ -49,14 +66,22 @@ service cloud.firestore {
       return val is int && val >= minVal && val <= maxVal;
     }
 
-    function storeExistsForOwner(storeId) {
+    function storeExists(storeId) {
       return exists(/databases/$(database)/documents/stores/$(storeId))
-        && get(/databases/$(database)/documents/stores/$(storeId)).data.ownerId == request.auth.uid;
+        && get(/databases/$(database)/documents/stores/$(storeId)).data.ownerId == storeId;
     }
 
-    function storeExistsAfterForOwner(storeId) {
+    function storeExistsAfter(storeId) {
       return existsAfter(/databases/$(database)/documents/stores/$(storeId))
-        && getAfter(/databases/$(database)/documents/stores/$(storeId)).data.ownerId == request.auth.uid;
+        && getAfter(/databases/$(database)/documents/stores/$(storeId)).data.ownerId == storeId;
+    }
+
+    function hasMatchingInvite(storeId, inviteId) {
+      return isValidId(inviteId)
+        && exists(/databases/$(database)/documents/storeInvites/$(inviteId))
+        && get(/databases/$(database)/documents/storeInvites/$(inviteId)).data.storeId == storeId
+        && get(/databases/$(database)/documents/storeInvites/$(inviteId)).data.ownerId == storeId
+        && get(/databases/$(database)/documents/storeInvites/$(inviteId)).data.memberEmail == verifiedEmailLower();
     }
 
     // =========================================================================
@@ -66,7 +91,6 @@ service cloud.firestore {
       return data.keys().hasAll(['ownerId', 'departments', 'brands', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['ownerId', 'departments', 'brands', 'createdAt', 'updatedAt'])
         && isValidId(data.ownerId)
-        && data.ownerId == request.auth.uid
         && data.ownerId == storeId
         && data.departments is list
         && data.departments.size() <= 50
@@ -78,11 +102,54 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidMember(data, storeId, memberUid) {
+      return data.keys().hasAll([
+          'storeId', 'ownerId', 'memberUid', 'inviteId', 'role', 'displayName', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'storeId', 'ownerId', 'memberUid', 'inviteId', 'role', 'displayName', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.storeId)
+        && data.storeId == storeId
+        && isValidId(data.ownerId)
+        && data.ownerId == storeId
+        && isValidId(data.memberUid)
+        && data.memberUid == memberUid
+        && data.memberUid != storeId
+        && isValidId(data.inviteId)
+        && data.role == 'member'
+        && isBoundedString(data.displayName, 120)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStoreInvite(data) {
+      return data.keys().hasAll([
+          'storeId', 'ownerId', 'ownerName', 'memberEmail', 'memberName',
+          'memberUid', 'role', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'storeId', 'ownerId', 'ownerName', 'memberEmail', 'memberName',
+          'memberUid', 'role', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.storeId)
+        && isValidId(data.ownerId)
+        && data.storeId == data.ownerId
+        && isNonEmptyString(data.ownerName, 120)
+        && isNonEmptyString(data.memberEmail, 200)
+        && data.memberEmail == data.memberEmail.lower()
+        && isBoundedString(data.memberName, 120)
+        && (data.memberUid == '' || isValidId(data.memberUid))
+        && data.role == 'member'
+        && (data.status == 'pending' || data.status == 'active')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidLiveOrder(data, storeId) {
       return data.keys().hasAll(['ownerId', 'quantities', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['ownerId', 'quantities', 'createdAt', 'updatedAt'])
         && isValidId(data.ownerId)
-        && data.ownerId == request.auth.uid
         && data.ownerId == storeId
         && data.quantities is map
         && data.quantities.size() <= 1000
@@ -100,7 +167,6 @@ service cloud.firestore {
           'onHand', 'parLevel', 'orderQty', 'notes', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
-        && data.ownerId == request.auth.uid
         && data.ownerId == storeId
         && isNonEmptyString(data.department, 120)
         && isNonEmptyString(data.brand, 120)
@@ -118,7 +184,6 @@ service cloud.firestore {
       return data.keys().hasAll(['ownerId', 'department', 'name', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly(['ownerId', 'department', 'name', 'createdAt', 'updatedAt'])
         && isValidId(data.ownerId)
-        && data.ownerId == request.auth.uid
         && data.ownerId == storeId
         && isNonEmptyString(data.department, 120)
         && isNonEmptyString(data.name, 120)
@@ -134,7 +199,6 @@ service cloud.firestore {
           'ownerId', 'receivedAt', 'note', 'totalLines', 'totalUnits', 'status', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
-        && data.ownerId == request.auth.uid
         && data.ownerId == storeId
         && isNonEmptyString(data.receivedAt, 64)
         && isBoundedString(data.note, 300)
@@ -153,7 +217,6 @@ service cloud.firestore {
           'ownerId', 'orderId', 'itemId', 'department', 'brand', 'fullName', 'flavor', 'quantity', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.ownerId)
-        && data.ownerId == request.auth.uid
         && data.ownerId == storeId
         && isValidId(data.orderId)
         && data.orderId == orderId
@@ -168,60 +231,175 @@ service cloud.firestore {
     }
 
     // =========================================================================
-    // Collection Rules
+    // Collection: Store Invites (Private PII-Isolated Email Invitations)
+    // =========================================================================
+    match /storeInvites/{inviteId} {
+      allow get: if isVerifiedUser()
+        && isValidId(inviteId)
+        && (
+          existing().ownerId == request.auth.uid
+          || existing().memberEmail == verifiedEmailLower()
+        );
+
+      allow list: if isVerifiedUser()
+        && (
+          existing().ownerId == request.auth.uid
+          || existing().memberEmail == verifiedEmailLower()
+        );
+
+      allow create: if isVerifiedUser()
+        && isValidId(inviteId)
+        && isValidStoreInvite(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().storeId == request.auth.uid
+        && incoming().memberEmail != verifiedEmailLower()
+        && incoming().memberUid == ''
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && storeExists(incoming().storeId);
+
+      allow update: if isVerifiedUser()
+        && isValidId(inviteId)
+        && isValidStoreInvite(incoming())
+        && incoming().storeId == existing().storeId
+        && incoming().ownerId == existing().ownerId
+        && incoming().memberEmail == existing().memberEmail
+        && incoming().role == existing().role
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1 (Member): Accept/activate pending invite atomically with member doc creation
+          (
+            existing().status == 'pending'
+            && existing().memberEmail == verifiedEmailLower()
+            && incoming().memberUid == request.auth.uid
+            && incoming().status == 'active'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberUid', 'memberName', 'status', 'updatedAt'])
+            && existsAfter(/databases/$(database)/documents/stores/$(existing().storeId)/members/$(request.auth.uid))
+          )
+          // Action 2 (Owner): Update display label on invite
+          || (
+            existing().ownerId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberName', 'ownerName', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isVerifiedUser()
+        && isValidId(inviteId)
+        && (
+          existing().ownerId == request.auth.uid
+          || existing().memberEmail == verifiedEmailLower()
+        );
+    }
+
+    // =========================================================================
+    // Collection: Store Workspaces
     // =========================================================================
     match /stores/{storeId} {
-      allow get: if isOwner(storeId) && isValidId(storeId);
+      allow get: if isVerifiedUser()
+        && isValidId(storeId)
+        && canAccessStore(storeId);
       allow list: if false;
 
       allow create: if isOwner(storeId)
         && isValidId(storeId)
         && isValidStore(incoming(), storeId)
+        && incoming().ownerId == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
-      allow update: if isOwner(storeId)
+      allow update: if isVerifiedUser()
         && isValidId(storeId)
         && isValidStore(incoming(), storeId)
         && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
+        && canAccessStore(storeId)
         && (
-          // Action: Update categories and/or brand ordering
+          // Action: Update categories and/or brand ordering or touch sync timestamp
           incoming().diff(existing()).affectedKeys().hasOnly(['departments', 'brands', 'updatedAt'])
           || incoming().diff(existing()).affectedKeys().hasOnly(['departments', 'updatedAt'])
           || incoming().diff(existing()).affectedKeys().hasOnly(['brands', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['updatedAt'])
         );
 
       allow delete: if false;
 
       // -----------------------------------------------------------------------
+      // Subcollection: Store Team Members (Master Gate Roster)
+      // -----------------------------------------------------------------------
+      match /members/{memberUid} {
+        allow get: if isVerifiedUser()
+          && isValidId(storeId)
+          && isValidId(memberUid)
+          && (isOwner(storeId) || request.auth.uid == memberUid)
+          && storeExists(storeId);
+
+        allow list: if isOwner(storeId)
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedUser()
+          && isValidId(storeId)
+          && isValidId(memberUid)
+          && request.auth.uid == memberUid
+          && isValidMember(incoming(), storeId, memberUid)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && storeExists(storeId)
+          && hasMatchingInvite(storeId, incoming().inviteId);
+
+        allow update: if isVerifiedUser()
+          && isValidId(storeId)
+          && isValidId(memberUid)
+          && request.auth.uid == memberUid
+          && isValidMember(incoming(), storeId, memberUid)
+          && incoming().storeId == existing().storeId
+          && incoming().ownerId == existing().ownerId
+          && incoming().memberUid == existing().memberUid
+          && incoming().inviteId == existing().inviteId
+          && incoming().role == existing().role
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+          && storeExists(storeId);
+
+        allow delete: if isVerifiedUser()
+          && isValidId(storeId)
+          && isValidId(memberUid)
+          && (isOwner(storeId) || request.auth.uid == memberUid)
+          && storeExists(storeId);
+      }
+
+      // -----------------------------------------------------------------------
       // Subcollection: Live Order State (1-doc active order quantities mirror)
       // -----------------------------------------------------------------------
       match /liveOrder/{docId} {
-        allow get: if isOwner(storeId)
+        allow get: if isVerifiedUser()
           && isValidId(storeId)
           && isValidId(docId)
           && docId == 'current'
-          && storeExistsForOwner(storeId);
+          && canAccessStore(storeId)
+          && storeExists(storeId);
 
         allow list: if false;
 
-        allow create: if isOwner(storeId)
+        allow create: if isVerifiedUser()
           && isValidId(storeId)
           && isValidId(docId)
           && docId == 'current'
           && isValidLiveOrder(incoming(), storeId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
-          && storeExistsAfterForOwner(storeId);
+          && canAccessStore(storeId)
+          && storeExistsAfter(storeId);
 
-        allow update: if isOwner(storeId)
+        allow update: if isVerifiedUser()
           && isValidId(storeId)
           && isValidId(docId)
           && docId == 'current'
           && isValidLiveOrder(incoming(), storeId)
-          && existing().ownerId == request.auth.uid
+          && existing().ownerId == storeId
           && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
@@ -229,7 +407,8 @@ service cloud.firestore {
             // Action: Update active order quantities map
             incoming().diff(existing()).affectedKeys().hasOnly(['quantities', 'updatedAt'])
           )
-          && storeExistsForOwner(storeId);
+          && canAccessStore(storeId)
+          && storeExists(storeId);
 
         allow delete: if false;
       }
@@ -238,28 +417,31 @@ service cloud.firestore {
       // Subcollection: Catalog Items
       // -----------------------------------------------------------------------
       match /items/{itemId} {
-        allow get: if isOwner(storeId)
+        allow get: if isVerifiedUser()
           && isValidId(storeId)
           && isValidId(itemId)
-          && existing().ownerId == request.auth.uid
-          && storeExistsForOwner(storeId);
+          && existing().ownerId == storeId
+          && canAccessStore(storeId)
+          && storeExists(storeId);
 
-        allow list: if isOwner(storeId)
-          && existing().ownerId == request.auth.uid;
+        allow list: if isVerifiedUser()
+          && existing().ownerId == storeId
+          && canAccessStore(storeId);
 
-        allow create: if isOwner(storeId)
+        allow create: if isVerifiedUser()
           && isValidId(storeId)
           && isValidId(itemId)
           && isValidItem(incoming(), storeId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
-          && storeExistsAfterForOwner(storeId);
+          && canAccessStore(storeId)
+          && storeExistsAfter(storeId);
 
-        allow update: if isOwner(storeId)
+        allow update: if isVerifiedUser()
           && isValidId(storeId)
           && isValidId(itemId)
           && isValidItem(incoming(), storeId)
-          && existing().ownerId == request.auth.uid
+          && existing().ownerId == storeId
           && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
@@ -275,41 +457,46 @@ service cloud.firestore {
               'department', 'brand', 'fullName', 'flavor', 'onHand', 'parLevel', 'orderQty', 'notes', 'updatedAt'
             ])
           )
-          && storeExistsForOwner(storeId);
+          && canAccessStore(storeId)
+          && storeExists(storeId);
 
-        allow delete: if isOwner(storeId)
+        allow delete: if isVerifiedUser()
           && isValidId(storeId)
           && isValidId(itemId)
-          && existing().ownerId == request.auth.uid
-          && storeExistsForOwner(storeId);
+          && existing().ownerId == storeId
+          && canAccessStore(storeId)
+          && storeExists(storeId);
       }
 
       // -----------------------------------------------------------------------
       // Subcollection: Custom Subcategories
       // -----------------------------------------------------------------------
       match /subcategories/{subcatId} {
-        allow get: if isOwner(storeId)
+        allow get: if isVerifiedUser()
           && isValidId(storeId)
           && isValidId(subcatId)
-          && existing().ownerId == request.auth.uid
-          && storeExistsForOwner(storeId);
+          && existing().ownerId == storeId
+          && canAccessStore(storeId)
+          && storeExists(storeId);
 
-        allow list: if isOwner(storeId)
-          && existing().ownerId == request.auth.uid;
+        allow list: if isVerifiedUser()
+          && existing().ownerId == storeId
+          && canAccessStore(storeId);
 
-        allow create: if isOwner(storeId)
+        allow create: if isVerifiedUser()
           && isValidId(storeId)
           && isValidId(subcatId)
           && isValidSubcategory(incoming(), storeId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
-          && storeExistsAfterForOwner(storeId);
+          && canAccessStore(storeId)
+          && storeExistsAfter(storeId);
 
-        allow update: if isOwner(storeId)
+        allow update: if isVerifiedUser()
           && isValidId(storeId)
           && isValidId(subcatId)
           && isValidSubcategory(incoming(), storeId)
-          && existing().ownerId == request.auth.uid
+          && existing().ownerId == storeId
           && incoming().ownerId == existing().ownerId
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
@@ -319,79 +506,89 @@ service cloud.firestore {
             || incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt'])
             || incoming().diff(existing()).affectedKeys().hasOnly(['department', 'name', 'updatedAt'])
           )
-          && storeExistsForOwner(storeId);
+          && canAccessStore(storeId)
+          && storeExists(storeId);
 
-        allow delete: if isOwner(storeId)
+        allow delete: if isVerifiedUser()
           && isValidId(storeId)
           && isValidId(subcatId)
-          && existing().ownerId == request.auth.uid
-          && storeExistsForOwner(storeId);
+          && existing().ownerId == storeId
+          && canAccessStore(storeId)
+          && storeExists(storeId);
       }
 
       // -----------------------------------------------------------------------
       // Subcollection: Logged Purchase Orders (Terminal State Locked)
       // -----------------------------------------------------------------------
       match /orders/{orderId} {
-        allow get: if isOwner(storeId)
+        allow get: if isVerifiedUser()
           && isValidId(storeId)
           && isValidId(orderId)
-          && existing().ownerId == request.auth.uid
-          && storeExistsForOwner(storeId);
+          && existing().ownerId == storeId
+          && canAccessStore(storeId)
+          && storeExists(storeId);
 
-        allow list: if isOwner(storeId)
-          && existing().ownerId == request.auth.uid;
+        allow list: if isVerifiedUser()
+          && existing().ownerId == storeId
+          && canAccessStore(storeId);
 
-        allow create: if isOwner(storeId)
+        allow create: if isVerifiedUser()
           && isValidId(storeId)
           && isValidId(orderId)
           && isValidOrder(incoming(), storeId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
-          && storeExistsAfterForOwner(storeId);
+          && canAccessStore(storeId)
+          && storeExistsAfter(storeId);
 
         // Terminal State Locking: logged order history records are immutable
         allow update: if false;
 
+        // Tier 1 (Owner only): only store owner may delete logged order history
         allow delete: if isOwner(storeId)
           && isValidId(storeId)
           && isValidId(orderId)
           && existing().ownerId == request.auth.uid
-          && storeExistsForOwner(storeId);
+          && storeExists(storeId);
 
         // ---------------------------------------------------------------------
         // Nested Subcollection: Order Line Items (Atomic with Parent Order)
         // ---------------------------------------------------------------------
         match /lines/{lineId} {
-          allow get: if isOwner(storeId)
+          allow get: if isVerifiedUser()
             && isValidId(storeId)
             && isValidId(orderId)
             && isValidId(lineId)
-            && existing().ownerId == request.auth.uid
+            && existing().ownerId == storeId
+            && canAccessStore(storeId)
             && exists(/databases/$(database)/documents/stores/$(storeId)/orders/$(orderId))
-            && storeExistsForOwner(storeId);
+            && storeExists(storeId);
 
-          allow list: if isOwner(storeId)
-            && existing().ownerId == request.auth.uid;
+          allow list: if isVerifiedUser()
+            && existing().ownerId == storeId
+            && canAccessStore(storeId);
 
-          allow create: if isOwner(storeId)
+          allow create: if isVerifiedUser()
             && isValidId(storeId)
             && isValidId(orderId)
             && isValidId(lineId)
             && isValidOrderLine(incoming(), storeId, orderId)
             && incoming().createdAt == request.time
             && incoming().updatedAt == request.time
+            && canAccessStore(storeId)
             && existsAfter(/databases/$(database)/documents/stores/$(storeId)/orders/$(orderId))
-            && getAfter(/databases/$(database)/documents/stores/$(storeId)/orders/$(orderId)).data.ownerId == request.auth.uid
-            && storeExistsAfterForOwner(storeId);
+            && getAfter(/databases/$(database)/documents/stores/$(storeId)/orders/$(orderId)).data.ownerId == storeId
+            && storeExistsAfter(storeId);
 
           allow update: if false;
 
+          // Tier 1 (Owner only): only store owner may delete logged order line items
           allow delete: if isOwner(storeId)
             && isValidId(storeId)
             && isValidId(orderId)
             && isValidId(lineId)
             && existing().ownerId == request.auth.uid
-            && storeExistsForOwner(storeId);
+            && storeExists(storeId);
         }
       }
     }

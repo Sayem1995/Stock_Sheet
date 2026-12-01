@@ -1,4 +1,6 @@
+import { signOut } from 'firebase/auth';
 import { Component, type ErrorInfo, type ReactNode } from 'react';
+import { auth } from '../firebase';
 
 interface Props {
   children: ReactNode;
@@ -43,13 +45,24 @@ export class FirebaseErrorBoundary extends Component<Props, State> {
           <div className="max-w-md w-full bg-white/85 backdrop-blur-2xl border border-white rounded-3xl shadow-xl p-6 space-y-4 text-center">
             <h1 className="text-lg font-bold text-slate-900">Sync Interrupted</h1>
             <p className="text-sm text-slate-600">{this.state.message}</p>
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
-              className="inline-flex items-center justify-center px-5 py-2.5 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-2xl shadow-sm transition-colors"
-            >
-              Reload StockSheet
-            </button>
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="w-full sm:w-auto inline-flex items-center justify-center px-5 py-2.5 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-2xl shadow-sm transition-colors"
+              >
+                Reload StockSheet
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void signOut(auth).finally(() => window.location.reload());
+                }}
+                className="w-full sm:w-auto inline-flex items-center justify-center px-5 py-2.5 text-sm font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-2xl transition-colors"
+              >
+                Sign Out &amp; Retry
+              </button>
+            </div>
           </div>
         </div>
       );

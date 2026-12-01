@@ -360,6 +360,34 @@ async function runWriteWithSocketRecovery<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
+const knownLiveOrderExistsByUid = new Set<string>();
+
+async function ensureLiveOrderExists(uid: string): Promise<boolean> {
+  if (knownLiveOrderExistsByUid.has(uid)) return true;
+  const liveOrderRef = doc(db, 'stores', uid, 'liveOrder', 'current');
+  try {
+    const snap = await withTimeout(getDocFromServer(liveOrderRef), SDK_TIMEOUT_MS);
+    if (snap.exists()) {
+      knownLiveOrderExistsByUid.add(uid);
+      return true;
+    }
+    return false;
+  } catch (err) {
+    if (isOfflineOrUnavailableError(err)) {
+      try {
+        const cached = await getDoc(liveOrderRef);
+        if (cached.exists()) {
+          knownLiveOrderExistsByUid.add(uid);
+          return true;
+        }
+      } catch {
+        // Treat as missing so caller creates cleanly
+      }
+    }
+    return false;
+  }
+}
+
 async function upsertLiveOrderQuantities(
   uid: string,
   changes: Record<string, number>
@@ -384,10 +412,29 @@ async function upsertLiveOrderQuantities(
     }
   }
 
+  const exists = await ensureLiveOrderExists(uid);
+  if (!exists) {
+    try {
+      await runWriteWithSocketRecovery(() =>
+        setDoc(liveOrderRef, {
+          ownerId: uid,
+          quantities: positiveOnly,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        })
+      );
+      knownLiveOrderExistsByUid.add(uid);
+      return;
+    } catch (createErr) {
+      handleFirestoreError(createErr, OperationType.CREATE, liveOrderPath);
+    }
+  }
+
   try {
     await runWriteWithSocketRecovery(() => updateDoc(liveOrderRef, patch));
   } catch (error) {
-    if (isNotFoundFirestoreError(error)) {
+    if (isUpdateMissingDocError(error)) {
+      knownLiveOrderExistsByUid.delete(uid);
       try {
         await runWriteWithSocketRecovery(() =>
           setDoc(liveOrderRef, {
@@ -397,6 +444,7 @@ async function upsertLiveOrderQuantities(
             updatedAt: serverTimestamp(),
           })
         );
+        knownLiveOrderExistsByUid.add(uid);
       } catch (createErr) {
         handleFirestoreError(createErr, OperationType.CREATE, liveOrderPath);
       }
@@ -423,6 +471,24 @@ async function replaceLiveOrderQuantities(
     }
   }
 
+  const exists = await ensureLiveOrderExists(uid);
+  if (!exists) {
+    try {
+      await runWriteWithSocketRecovery(() =>
+        setDoc(liveOrderRef, {
+          ownerId: uid,
+          quantities: cleaned,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        })
+      );
+      knownLiveOrderExistsByUid.add(uid);
+      return;
+    } catch (createErr) {
+      handleFirestoreError(createErr, OperationType.CREATE, liveOrderPath);
+    }
+  }
+
   try {
     await runWriteWithSocketRecovery(() =>
       updateDoc(liveOrderRef, {
@@ -431,7 +497,8 @@ async function replaceLiveOrderQuantities(
       })
     );
   } catch (error) {
-    if (isNotFoundFirestoreError(error)) {
+    if (isUpdateMissingDocError(error)) {
+      knownLiveOrderExistsByUid.delete(uid);
       try {
         await runWriteWithSocketRecovery(() =>
           setDoc(liveOrderRef, {
@@ -441,6 +508,7 @@ async function replaceLiveOrderQuantities(
             updatedAt: serverTimestamp(),
           })
         );
+        knownLiveOrderExistsByUid.add(uid);
       } catch (createErr) {
         handleFirestoreError(createErr, OperationType.CREATE, liveOrderPath);
       }
@@ -575,6 +643,31 @@ function isNotFoundFirestoreError(error: unknown): boolean {
     return msg.includes('no document to update') || msg.includes('not-found');
   }
   return false;
+}
+
+function isPermissionDeniedFirestoreError(error: unknown): boolean {
+  if (typeof error === 'object' && error !== null && 'code' in error) {
+    const code = String((error as { code?: unknown }).code);
+    return code === 'permission-denied' || code.endsWith('/permission-denied');
+  }
+  if (error instanceof Error) {
+    const msg = error.message.toLowerCase();
+    return (
+      msg.includes('permission-denied') ||
+      msg.includes('missing or insufficient permissions')
+    );
+  }
+  return false;
+}
+
+/**
+ * Firestore evaluates `allow update` rules (which read `resource.data`) BEFORE
+ * returning `not-found` when `updateDoc()` targets a document that doesn't exist yet.
+ * That yields `permission-denied` instead of `not-found`. Falling back to `setDoc()`
+ * still enforces `allow create` rules server-side.
+ */
+function isUpdateMissingDocError(error: unknown): boolean {
+  return isNotFoundFirestoreError(error) || isPermissionDeniedFirestoreError(error);
 }
 
 function isOfflineOrUnavailableError(error: unknown): boolean {
@@ -1016,11 +1109,17 @@ export interface CloudStoreSubscription {
  * foreground/focus refresh so orders and catalog edits sync reliably across all
  * devices (including iPhone Safari and mobile networks where WebChannel streams stall).
  */
+export interface CloudStoreSubscribeOptions {
+  allowSeed?: boolean;
+}
+
 export function subscribeToCloudStore(
   uid: string,
   initialLocalState: PersistedInventoryState,
-  callbacks: StoreRealtimeCallbacks
+  callbacks: StoreRealtimeCallbacks,
+  options?: CloudStoreSubscribeOptions
 ): CloudStoreSubscription {
+  const allowSeed = options?.allowSeed ?? true;
   let cancelled = false;
   const unsubscribers: Array<() => void> = [];
 
@@ -1455,7 +1554,7 @@ export function subscribeToCloudStore(
       }
       if (cancelled) return;
 
-      let needsItemSeed = !existingStore.exists();
+      let needsItemSeed = allowSeed && !existingStore.exists();
 
       if (existingStore.exists()) {
         const initialStoreMs = applyStoreData(existingStore.data());
@@ -1475,9 +1574,9 @@ export function subscribeToCloudStore(
           ]);
         if (cancelled) return;
 
-        if (initialItemsSnap.empty && initialLocalState.items.length > 0) {
+        if (allowSeed && initialItemsSnap.empty && initialLocalState.items.length > 0) {
           needsItemSeed = true;
-        } else if (!initialItemsSnap.empty) {
+        } else if (!initialItemsSnap.empty || !allowSeed) {
           // Hydrate fresh server items, subcategories, liveOrder & orders immediately
           const fromServer = !initialItemsSnap.metadata.fromCache;
           items = mapItemsSnapshot(uid, initialItemsSnap, fromServer);
@@ -1504,6 +1603,7 @@ export function subscribeToCloudStore(
           if (!initialOrdersSnap.metadata.fromCache) hasServerOrders = true;
 
           if (initialLiveOrderSnap && initialLiveOrderSnap.exists()) {
+            knownLiveOrderExistsByUid.add(uid);
             const liveData = initialLiveOrderSnap.data();
             liveOrderQuantities = parseLiveOrderMapFromSdk(liveData);
             const liveMs = toMillis(liveData.updatedAt);
@@ -1514,10 +1614,14 @@ export function subscribeToCloudStore(
               }
             }
           } else {
-            // One-time backfill of liveOrder/current from existing Firestore items
+            // One-time backfill of liveOrder/current from existing Firestore items using setDoc (create)
             const backfilled = buildQuantitiesMapFromItems(items);
             liveOrderQuantities = backfilled;
-            void replaceLiveOrderQuantities(uid, backfilled).catch(() => {});
+            try {
+              await replaceLiveOrderQuantities(uid, backfilled);
+            } catch {
+              // Non-fatal: items snapshot already has orderQty values
+            }
           }
 
           if (fromServer && initialStoreMs > lastSyncedServerUpdatedMs) {
@@ -1576,6 +1680,7 @@ export function subscribeToCloudStore(
         liveOrderRef,
         (snap) => {
           if (cancelled || !snap.exists()) return;
+          knownLiveOrderExistsByUid.add(uid);
           const isFromCache = snap.metadata.fromCache;
           const hasPending = snap.metadata.hasPendingWrites;
           if (isFromCache && !hasPending && hasServerLiveOrder) {
@@ -1813,7 +1918,7 @@ async function writeSingleOrderQtyNow(
       })
     );
   } catch (error) {
-    if (isNotFoundFirestoreError(error)) {
+    if (isUpdateMissingDocError(error)) {
       try {
         await runWriteWithSocketRecovery(() =>
           setDoc(ref, buildItemCreatePayload(uid, { ...item, orderQty: safeQty }))
@@ -1910,7 +2015,7 @@ export async function cloudBatchUpdateOrderQtys(
     await upsertLiveOrderQuantities(uid, liveDelta);
   } catch (error) {
     // Fallback per-item upsert if any document wasn't seeded yet
-    if (isNotFoundFirestoreError(error)) {
+    if (isUpdateMissingDocError(error)) {
       await Promise.all(
         updates.map(({ item, orderQty }) => writeSingleOrderQtyNow(uid, item, clampInt(orderQty, 0, 100000)))
       );
@@ -1972,7 +2077,7 @@ export async function cloudSaveItem(
           updatedAt: serverTimestamp(),
         });
       } catch (error) {
-        if (isNotFoundFirestoreError(error)) {
+        if (isUpdateMissingDocError(error)) {
           try {
             await setDoc(itemRef, buildItemCreatePayload(uid, item));
           } catch (createErr) {
@@ -2275,7 +2380,7 @@ export async function cloudCompleteOrder(
     try {
       await commitChunkedOps(ops, `stores/${uid}/items`, MAX_ITEM_BATCH_OPS);
     } catch (error) {
-      if (isNotFoundFirestoreError(error)) {
+      if (isUpdateMissingDocError(error)) {
         await Promise.all(
           receivedItems.map(async ({ item, onHand }) => {
             const safeId = sanitizeDocId(item.id, 'sku');
