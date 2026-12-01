@@ -1,5 +1,5 @@
-import { Download, FileSpreadsheet, Search, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { Cloud, Download, FileSpreadsheet, Search, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CatalogFilterDropdowns } from './components/CatalogFilterDropdowns';
 import { ConfirmModal } from './components/ConfirmModal';
 import { FloatingOrderSummary } from './components/FloatingOrderSummary';
@@ -18,12 +18,28 @@ import {
   type VoiceApplyResult,
   type VoiceMatchedOrderItem,
 } from './components/VoiceAssistantModal';
+import { useFirebaseAuth } from './contexts/FirebaseContext';
 import type {
   AppView,
   InventoryItem,
   OrderRecord,
   ParsedSheetResult,
 } from './types/inventory';
+import {
+  cloudAddDepartment,
+  cloudAddSubcategory,
+  cloudBatchUpdateOrderQtys,
+  cloudCompleteOrder,
+  cloudDeleteDepartment,
+  cloudDeleteItem,
+  cloudRenameDepartment,
+  cloudReplaceOrMergeCatalog,
+  cloudSaveItem,
+  cloudUpdateOrderQty,
+  sanitizeDocId,
+  subscribeToCloudStore,
+  type CloudStoreSubscription,
+} from './utils/firestoreSync';
 import {
   exportInventoryCsv,
   filterAndSortItems,
@@ -50,7 +66,14 @@ type PendingConfirm =
   | { type: 'reset_seed' };
 
 export default function App() {
+  const { user, authReady, signingIn, authError, signInWithGoogle, signOutUser, clearAuthError } =
+    useFirebaseAuth();
+
   const [state, setState] = useState<PersistedInventoryState>(() => loadInventoryState());
+  const stateRef = useRef(state);
+  stateRef.current = state;
+
+  const [cloudFatalError, setCloudFatalError] = useState<Error | null>(null);
   const [activeView, setActiveView] = useState<AppView>('inventory');
   const [selectedDepartment, setSelectedDepartment] = useState<string>('VAPES');
   const [selectedBrand, setSelectedBrand] = useState<string>('ALL');
@@ -70,10 +93,62 @@ export default function App() {
   const [manageDeptsOpen, setManageDeptsOpen] = useState(false);
   const [confirmDialog, setConfirmDialog] = useState<PendingConfirm | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [cloudSynced, setCloudSynced] = useState(false);
+  const cloudSyncRef = useRef<CloudStoreSubscription | null>(null);
+
+  if (cloudFatalError) {
+    throw cloudFatalError;
+  }
+
+  const runCloudMutation = (task: () => Promise<void>) => {
+    void task().catch((error) => {
+      if (error instanceof Error) {
+        setCloudFatalError(error);
+      }
+    });
+  };
 
   useEffect(() => {
+    if (!cloudSynced) return;
     saveInventoryState(state);
-  }, [state]);
+  }, [state, cloudSynced]);
+
+  const userUid = user?.uid ?? null;
+
+  // Real-time Firestore listener when signed in so all devices stay instantly in sync
+  useEffect(() => {
+    if (!authReady || !userUid) {
+      cloudSyncRef.current = null;
+      setCloudSynced(false);
+      return;
+    }
+    setCloudSynced(false);
+    const subscription = subscribeToCloudStore(userUid, stateRef.current, {
+      onStateSync: (remoteState) => {
+        setState(remoteState);
+      },
+      onSyncReady: () => {
+        setCloudSynced(true);
+        setToastMessage('Cloud sync active — changes update live on all devices');
+      },
+      onSyncError: (err) => {
+        setCloudFatalError(err);
+      },
+    });
+    cloudSyncRef.current = subscription;
+    return () => {
+      subscription.unsubscribe();
+      if (cloudSyncRef.current === subscription) {
+        cloudSyncRef.current = null;
+      }
+    };
+  }, [authReady, userUid]);
+
+  useEffect(() => {
+    if (!authError || !user) return;
+    setToastMessage(authError);
+    clearAuthError();
+  }, [authError, user, clearAuthError]);
 
   // Keep selectedDepartment valid if tabs are renamed/deleted/imported
   useEffect(() => {
@@ -173,33 +248,63 @@ export default function App() {
   };
 
   const handleUpdateOrderQty = (id: string, nextQty: number) => {
-    const safe = Math.max(0, Math.floor(nextQty));
+    const safe = Math.max(0, Math.min(100000, Math.floor(nextQty)));
     const now = new Date().toISOString();
+    const targetItem = stateRef.current.items.find((item) => item.id === id);
     setState((prev) => ({
       ...prev,
       items: prev.items.map((item) =>
         item.id === id ? { ...item, orderQty: safe, updatedAt: now } : item
       ),
     }));
+    if (user && targetItem) {
+      runCloudMutation(() => cloudUpdateOrderQty(user.uid, targetItem, safe));
+    }
   };
 
   const handleAddSubcategory = (department: string, subcategoryName: string) => {
     const clean = subcategoryName.trim();
     if (!clean) return;
+    const current = stateRef.current;
+    const existingCustom = current.customSubcategories[department] ?? [];
+    const existingItemBrands = current.items
+      .filter((i) => i.department === department)
+      .map((i) => i.brand);
+    if (
+      existingCustom.some((s) => s.toLowerCase() === clean.toLowerCase()) ||
+      existingItemBrands.some((b) => b.toLowerCase() === clean.toLowerCase())
+    ) {
+      setActiveView('inventory');
+      setSelectedDepartment(department);
+      const matched =
+        existingCustom.find((s) => s.toLowerCase() === clean.toLowerCase()) ??
+        existingItemBrands.find((b) => b.toLowerCase() === clean.toLowerCase()) ??
+        clean;
+      setSelectedBrand(matched);
+      return;
+    }
+
     setState((prev) => {
-      const existing = prev.customSubcategories[department] ?? [];
-      if (existing.some((s) => s.toLowerCase() === clean.toLowerCase())) {
+      const prevCustom = prev.customSubcategories[department] ?? [];
+      if (prevCustom.some((s) => s.toLowerCase() === clean.toLowerCase())) {
         return prev;
       }
       return {
         ...prev,
+        departments: prev.departments.includes(department)
+          ? prev.departments
+          : [...prev.departments, department],
         brands: prev.brands.includes(clean) ? prev.brands : [...prev.brands, clean],
         customSubcategories: {
           ...prev.customSubcategories,
-          [department]: [...existing, clean],
+          [department]: [...prevCustom, clean],
         },
       };
     });
+    if (user) {
+      runCloudMutation(() => cloudAddSubcategory(user.uid, department, clean));
+    }
+    setActiveView('inventory');
     setSelectedDepartment(department);
     setSelectedBrand(clean);
     showToast(`Added subcategory "${clean}" in ${department}`);
@@ -215,58 +320,49 @@ export default function App() {
     notes?: string;
   }) => {
     const now = new Date().toISOString();
-
-    setState((prev) => {
-      const nextDepartments = prev.departments.includes(payload.department)
-        ? prev.departments
-        : [...prev.departments, payload.department];
-
-      const nextBrands = prev.brands.includes(payload.brand)
-        ? prev.brands
-        : [...prev.brands, payload.brand];
-
-      if (payload.id) {
-        return {
-          ...prev,
-          departments: nextDepartments,
-          brands: nextBrands,
-          items: prev.items.map((item) =>
-            item.id === payload.id
-              ? {
-                  ...item,
-                  department: payload.department,
-                  brand: payload.brand,
-                  fullName: payload.fullName,
-                  flavor: payload.flavor,
-                  orderQty: payload.orderQty,
-                  notes: payload.notes,
-                  updatedAt: now,
-                }
-              : item
-          ),
+    const current = stateRef.current;
+    const isNew = !payload.id;
+    const existingTarget = payload.id
+      ? current.items.find((i) => i.id === payload.id)
+      : undefined;
+    const savedItem: InventoryItem = existingTarget
+      ? {
+          ...existingTarget,
+          department: payload.department,
+          brand: payload.brand,
+          fullName: payload.fullName,
+          flavor: payload.flavor,
+          orderQty: payload.orderQty,
+          notes: payload.notes,
+          updatedAt: now,
+        }
+      : {
+          id: sanitizeDocId(`sku-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, 'sku'),
+          department: payload.department,
+          brand: payload.brand,
+          fullName: payload.fullName,
+          flavor: payload.flavor,
+          onHand: 0,
+          parLevel: 0,
+          orderQty: payload.orderQty,
+          notes: payload.notes,
+          updatedAt: now,
         };
-      }
 
-      const newItem: InventoryItem = {
-        id: `sku-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        department: payload.department,
-        brand: payload.brand,
-        fullName: payload.fullName,
-        flavor: payload.flavor,
-        onHand: 0,
-        parLevel: 0,
-        orderQty: payload.orderQty,
-        notes: payload.notes,
-        updatedAt: now,
-      };
+    setState((prev) => ({
+      ...prev,
+      departments: prev.departments.includes(payload.department)
+        ? prev.departments
+        : [...prev.departments, payload.department],
+      brands: prev.brands.includes(payload.brand) ? prev.brands : [...prev.brands, payload.brand],
+      items: isNew
+        ? [savedItem, ...prev.items]
+        : prev.items.map((item) => (item.id === savedItem.id ? savedItem : item)),
+    }));
 
-      return {
-        ...prev,
-        departments: nextDepartments,
-        brands: nextBrands,
-        items: [newItem, ...prev.items],
-      };
-    });
+    if (user) {
+      runCloudMutation(() => cloudSaveItem(user.uid, savedItem, isNew));
+    }
 
     setItemModalOpen(false);
     setEditingItem(null);
@@ -289,12 +385,16 @@ export default function App() {
 
     let addedUnits = 0;
     const appliedItems: Array<VoiceMatchedOrderItem & { newOrderQty: number }> = [];
+    const cloudUpdates: Array<{ item: InventoryItem; orderQty: number }> = [];
+    const revertUpdates: Array<{ item: InventoryItem; orderQty: number }> = [];
 
     const nextItems = state.items.map((item) => {
       const delta = addQtyById.get(item.id);
       if (!delta) return item;
       const newOrderQty = Math.min(9999, item.orderQty + delta);
       addedUnits += delta;
+      cloudUpdates.push({ item, orderQty: newOrderQty });
+      revertUpdates.push({ item, orderQty: item.orderQty });
       appliedItems.push({
         itemId: item.id,
         fullName: item.fullName,
@@ -316,6 +416,9 @@ export default function App() {
         ...prev,
         items: nextItems,
       }));
+      if (user) {
+        runCloudMutation(() => cloudBatchUpdateOrderQtys(user.uid, cloudUpdates));
+      }
 
       // Jump to the first matched item's category so the updated card & Order Rail are visible
       setActiveView('inventory');
@@ -335,6 +438,9 @@ export default function App() {
       items: appliedItems,
       undo: () => {
         setState(previousSnapshot);
+        if (user && revertUpdates.length > 0) {
+          runCloudMutation(() => cloudBatchUpdateOrderQtys(user.uid, revertUpdates));
+        }
         showToast('Reverted Voice AI order update');
       },
     };
@@ -343,6 +449,16 @@ export default function App() {
   const handleAddDepartment = (name: string) => {
     const clean = name.trim();
     if (!clean) return;
+    const current = stateRef.current;
+    const existingMatch = current.departments.find(
+      (d) => d.toLowerCase() === clean.toLowerCase()
+    );
+    if (existingMatch) {
+      setActiveView('inventory');
+      setSelectedDepartment(existingMatch);
+      setSelectedBrand('ALL');
+      return;
+    }
     setState((prev) => {
       if (prev.departments.some((d) => d.toLowerCase() === clean.toLowerCase())) {
         return prev;
@@ -352,17 +468,28 @@ export default function App() {
         departments: [...prev.departments, clean],
       };
     });
+    if (user) {
+      runCloudMutation(() => cloudAddDepartment(user.uid, clean));
+    }
+    setActiveView('inventory');
     setSelectedDepartment(clean);
     setSelectedBrand('ALL');
     showToast(`Added category "${clean}"`);
   };
 
   const handleRenameDepartment = (oldName: string, newName: string) => {
+    const cleanNew = newName.trim();
+    if (!cleanNew || cleanNew === oldName) return;
+    const renamed = renameDepartmentInState(state.departments, state.items, oldName, cleanNew);
+    const affectedItemIds = state.items
+      .filter((i) => i.department === oldName)
+      .map((i) => i.id);
+    const oldCustomSubcats = state.customSubcategories[oldName] ?? [];
+
     setState((prev) => {
-      const renamed = renameDepartmentInState(prev.departments, prev.items, oldName, newName);
       const nextSubcats = { ...prev.customSubcategories };
       if (nextSubcats[oldName]) {
-        nextSubcats[newName.trim()] = nextSubcats[oldName];
+        nextSubcats[cleanNew] = nextSubcats[oldName];
         delete nextSubcats[oldName];
       }
       return {
@@ -372,13 +499,25 @@ export default function App() {
         customSubcategories: nextSubcats,
       };
     });
+    if (user) {
+      runCloudMutation(() =>
+        cloudRenameDepartment(
+          user.uid,
+          oldName,
+          cleanNew,
+          renamed.departments,
+          affectedItemIds,
+          oldCustomSubcats
+        )
+      );
+    }
     if (selectedDepartment === oldName) {
-      setSelectedDepartment(newName.trim());
+      setSelectedDepartment(cleanNew);
     }
     if (orderDepartmentFilter === oldName) {
-      setOrderDepartmentFilter(newName.trim());
+      setOrderDepartmentFilter(cleanNew);
     }
-    showToast(`Renamed "${oldName}" to "${newName.trim()}"`);
+    showToast(`Renamed "${oldName}" to "${cleanNew}"`);
   };
 
   const handleImportSheet = (
@@ -386,15 +525,22 @@ export default function App() {
     mode: 'replace_all' | 'replace_tab' | 'merge',
     targetDepartment?: string
   ) => {
+    const previousItems = state.items;
     const merged = mergeImportedCatalog(state, parsed, mode, targetDepartment);
-
-    setState((prev) => ({
-      ...prev,
+    const nextState: PersistedInventoryState = {
+      ...state,
       departments: merged.departments,
       brands: merged.brands,
       items: merged.items,
-      customSubcategories: mode === 'replace_all' ? {} : prev.customSubcategories,
-    }));
+      customSubcategories: mode === 'replace_all' ? {} : state.customSubcategories,
+    };
+
+    setState(nextState);
+    if (user) {
+      runCloudMutation(() =>
+        cloudReplaceOrMergeCatalog(user.uid, nextState, previousItems, false)
+      );
+    }
 
     if (mode === 'replace_all') {
       setSelectedDepartment(merged.departments[0] ?? 'ALL');
@@ -432,15 +578,23 @@ export default function App() {
     const now = new Date().toISOString();
     const qtyById = new Map(record.items.map((i) => [i.itemId, i.quantity]));
     const qtyByName = new Map(record.items.map((i) => [i.fullName.toLowerCase(), i.quantity]));
+    const cloudUpdates: Array<{ item: InventoryItem; orderQty: number }> = [];
+
+    const nextItems = state.items.map((item) => {
+      const qty = qtyById.get(item.id) ?? qtyByName.get(item.fullName.toLowerCase());
+      if (!qty) return item;
+      const nextOrderQty = Math.min(100000, item.orderQty + qty);
+      cloudUpdates.push({ item, orderQty: nextOrderQty });
+      return { ...item, orderQty: nextOrderQty, updatedAt: now };
+    });
 
     setState((prev) => ({
       ...prev,
-      items: prev.items.map((item) => {
-        const qty = qtyById.get(item.id) ?? qtyByName.get(item.fullName.toLowerCase());
-        if (!qty) return item;
-        return { ...item, orderQty: item.orderQty + qty, updatedAt: now };
-      }),
+      items: nextItems,
     }));
+    if (user && cloudUpdates.length > 0) {
+      runCloudMutation(() => cloudBatchUpdateOrderQtys(user.uid, cloudUpdates));
+    }
     setActiveView('orders');
     showToast(`Re-added ${record.totalUnits} units to Order List`);
   };
@@ -480,9 +634,15 @@ export default function App() {
         ...prev,
         items: prev.items.filter((i) => i.id !== target.id),
       }));
+      if (user) {
+        runCloudMutation(() => cloudDeleteItem(user.uid, target.id));
+      }
       showToast(`Deleted ${target.fullName}`);
     } else if (confirmDialog.type === 'delete_department') {
       const dept = confirmDialog.department;
+      const nextDepartments = state.departments.filter((d) => d !== dept);
+      const deletedItemIds = state.items.filter((i) => i.department === dept).map((i) => i.id);
+      const deletedCustomSubcats = state.customSubcategories[dept] ?? [];
       setState((prev) => {
         const nextSubcats = { ...prev.customSubcategories };
         delete nextSubcats[dept];
@@ -493,6 +653,17 @@ export default function App() {
           customSubcategories: nextSubcats,
         };
       });
+      if (user) {
+        runCloudMutation(() =>
+          cloudDeleteDepartment(
+            user.uid,
+            dept,
+            nextDepartments,
+            deletedItemIds,
+            deletedCustomSubcats
+          )
+        );
+      }
       if (selectedDepartment === dept) {
         setSelectedDepartment('ALL');
         setSelectedBrand('ALL');
@@ -507,11 +678,20 @@ export default function App() {
         scope
       );
       if (record) {
+        const receivedUpdates = record.items
+          .map((line) => {
+            const updated = updatedItems.find((i) => i.id === line.itemId);
+            return updated ? { item: updated, onHand: updated.onHand } : null;
+          })
+          .filter((entry): entry is { item: InventoryItem; onHand: number } => entry !== null);
         setState((prev) => ({
           ...prev,
           items: updatedItems,
           history: [record, ...prev.history],
         }));
+        if (user) {
+          runCloudMutation(() => cloudCompleteOrder(user.uid, record, receivedUpdates));
+        }
         setPoNote('');
         setOrderDepartmentFilter('ALL');
         showToast(`Logged order (${record.totalUnits} units) to Order History`);
@@ -519,6 +699,9 @@ export default function App() {
     } else if (confirmDialog.type === 'clear_orders') {
       const scope = confirmDialog.departmentScope;
       const now = new Date().toISOString();
+      const clearedUpdates = state.items
+        .filter((item) => item.orderQty > 0 && (scope === 'ALL' || item.department === scope))
+        .map((item) => ({ item, orderQty: 0 }));
       setState((prev) => ({
         ...prev,
         items: prev.items.map((item) =>
@@ -527,21 +710,28 @@ export default function App() {
             : item
         ),
       }));
+      if (user && clearedUpdates.length > 0) {
+        runCloudMutation(() => cloudBatchUpdateOrderQtys(user.uid, clearedUpdates));
+      }
       showToast(
         scope === 'ALL'
           ? 'Cleared all queued order quantities'
           : `Cleared ${scope} order quantities`
       );
     } else if (confirmDialog.type === 'reset_seed') {
+      const previousItems = state.items;
       const seed = createSeedState();
       setState(seed);
+      if (user) {
+        runCloudMutation(() => cloudReplaceOrMergeCatalog(user.uid, seed, previousItems, true));
+      }
       setSelectedDepartment('VAPES');
       setSelectedBrand('ALL');
       setOrderDepartmentFilter('ALL');
       setShowOnlyOrdered(false);
       setSearchQuery('');
       setPoNote('');
-      showToast('Reset to original 8-tab store catalog');
+      showToast('Reset to original store catalog');
     }
 
     setConfirmDialog(null);
@@ -598,6 +788,74 @@ export default function App() {
     };
   }, [confirmDialog, orderItems]);
 
+  if (!authReady || (user && !cloudSynced)) {
+    return (
+      <div className="min-h-screen relative text-slate-900 isolate flex items-center justify-center p-6">
+        <div className="liquid-glass-backdrop -z-10" aria-hidden="true" />
+        <div className="w-full max-w-sm ios-glass-panel border rounded-3xl p-8 text-center shadow-xl space-y-4">
+          <div className="w-12 h-12 mx-auto rounded-2xl bg-indigo-600 text-white font-bold text-xl flex items-center justify-center shadow-md">
+            S
+          </div>
+          <div className="space-y-1">
+            <h1 className="text-lg font-bold text-slate-900" style={{ fontFamily: 'var(--font-display)' }}>
+              StockSheet
+            </h1>
+            <p className="text-sm text-slate-600">
+              {!authReady ? 'Connecting to cloud sync...' : 'Loading your live order list...'}
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <div className="min-h-screen relative text-slate-900 isolate flex items-center justify-center p-6">
+        <div className="liquid-glass-backdrop -z-10" aria-hidden="true" />
+        <div className="w-full max-w-md ios-glass-panel border rounded-3xl p-7 sm:p-8 shadow-xl space-y-6 text-center">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-indigo-600 text-white font-bold text-2xl flex items-center justify-center shadow-md">
+            S
+          </div>
+          <div className="space-y-2">
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900" style={{ fontFamily: 'var(--font-display)' }}>
+              Sign in to StockSheet
+            </h1>
+            <p className="text-sm text-slate-600 leading-relaxed">
+              Sign in with the same Google account on every device so your order list, quantities, and catalog stay identical in real time.
+            </p>
+          </div>
+
+          {authError && (
+            <div
+              role="alert"
+              className="px-4 py-3 text-xs font-medium text-rose-800 bg-rose-50/90 border border-rose-200/80 rounded-2xl text-left"
+            >
+              {authError}
+            </div>
+          )}
+
+          <button
+            type="button"
+            disabled={signingIn}
+            onClick={() => {
+              clearAuthError();
+              void signInWithGoogle();
+            }}
+            className="w-full inline-flex items-center justify-center gap-2.5 px-5 min-h-[48px] text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-2xl shadow-md transition-colors disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+          >
+            <Cloud className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>{signingIn ? 'Signing in...' : 'Sign in with Google'}</span>
+          </button>
+
+          <p className="text-xs text-slate-500">
+            All changes sync automatically across phones, tablets, and computers signed into the same account.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div id="top" className="min-h-screen relative text-slate-900 isolate">
       {/* Fixed Soft Pastel Ambient Backdrop for iPhone Liquid Glass Refraction */}
@@ -627,6 +885,26 @@ export default function App() {
             activeView={activeView}
             selectedDepartment={selectedDepartment}
             selectedBrand={selectedBrand}
+            user={user}
+            authReady={authReady}
+            signingIn={signingIn}
+            onSignIn={() => {
+              void signInWithGoogle().then((ok) => {
+                if (ok) showToast('Signed in — syncing live across all devices');
+              });
+            }}
+            onSignOut={() => {
+              void signOutUser().then(() => {
+                showToast('Signed out of cloud sync');
+              });
+            }}
+            onSyncNow={() => {
+              const sync = cloudSyncRef.current;
+              if (!sync) return;
+              void sync.forceSyncNow().then(() => {
+                showToast('Synced latest orders from cloud');
+              });
+            }}
             onOpenMobileMenu={() => setMobileMenuOpen(true)}
             onOpenVoiceAssistant={() => setVoiceModalOpen(true)}
             onOpenImport={() => setImportModalOpen(true)}
@@ -740,9 +1018,12 @@ export default function App() {
 
                   <OrderCatalogGrid
                     items={visibleItems}
+                    departments={state.departments}
+                    customSubcategories={state.customSubcategories}
                     selectedDepartment={selectedDepartment}
                     selectedBrand={selectedBrand}
                     searchQuery={searchQuery}
+                    showOnlyOrdered={showOnlyOrdered}
                     onUpdateOrderQty={handleUpdateOrderQty}
                     onEditItem={(item) => {
                       setEditingItem(item);

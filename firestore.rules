@@ -1,0 +1,399 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Reusable Hardened Global Primitives
+    // =========================================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(storeId) {
+      return isVerifiedUser() && request.auth.uid == storeId;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isBoundedString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isBoundedInt(val, minVal, maxVal) {
+      return val is int && val >= minVal && val <= maxVal;
+    }
+
+    function storeExistsForOwner(storeId) {
+      return exists(/databases/$(database)/documents/stores/$(storeId))
+        && get(/databases/$(database)/documents/stores/$(storeId)).data.ownerId == request.auth.uid;
+    }
+
+    function storeExistsAfterForOwner(storeId) {
+      return existsAfter(/databases/$(database)/documents/stores/$(storeId))
+        && getAfter(/databases/$(database)/documents/stores/$(storeId)).data.ownerId == request.auth.uid;
+    }
+
+    // =========================================================================
+    // Standalone Validation Blueprints (Anti-Update-Gap)
+    // =========================================================================
+    function isValidStore(data, storeId) {
+      return data.keys().hasAll(['ownerId', 'departments', 'brands', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'departments', 'brands', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == storeId
+        && data.departments is list
+        && data.departments.size() <= 50
+        && (data.departments.size() == 0 || isNonEmptyString(data.departments[0], 120))
+        && data.brands is list
+        && data.brands.size() <= 300
+        && (data.brands.size() == 0 || isNonEmptyString(data.brands[0], 120))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLiveOrder(data, storeId) {
+      return data.keys().hasAll(['ownerId', 'quantities', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'quantities', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == storeId
+        && data.quantities is map
+        && data.quantities.size() <= 1000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidItem(data, storeId) {
+      return data.keys().hasAll([
+          'ownerId', 'department', 'brand', 'fullName', 'flavor',
+          'onHand', 'parLevel', 'orderQty', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'department', 'brand', 'fullName', 'flavor',
+          'onHand', 'parLevel', 'orderQty', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == storeId
+        && isNonEmptyString(data.department, 120)
+        && isNonEmptyString(data.brand, 120)
+        && isNonEmptyString(data.fullName, 200)
+        && isNonEmptyString(data.flavor, 200)
+        && isBoundedInt(data.onHand, 0, 1000000)
+        && isBoundedInt(data.parLevel, 0, 1000000)
+        && isBoundedInt(data.orderQty, 0, 100000)
+        && isBoundedString(data.notes, 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSubcategory(data, storeId) {
+      return data.keys().hasAll(['ownerId', 'department', 'name', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'department', 'name', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == storeId
+        && isNonEmptyString(data.department, 120)
+        && isNonEmptyString(data.name, 120)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOrder(data, storeId) {
+      return data.keys().hasAll([
+          'ownerId', 'receivedAt', 'note', 'totalLines', 'totalUnits', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'receivedAt', 'note', 'totalLines', 'totalUnits', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == storeId
+        && isNonEmptyString(data.receivedAt, 64)
+        && isBoundedString(data.note, 300)
+        && isBoundedInt(data.totalLines, 1, 5000)
+        && isBoundedInt(data.totalUnits, 1, 1000000)
+        && data.status == 'logged'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOrderLine(data, storeId, orderId) {
+      return data.keys().hasAll([
+          'ownerId', 'orderId', 'itemId', 'department', 'brand', 'fullName', 'flavor', 'quantity', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'orderId', 'itemId', 'department', 'brand', 'fullName', 'flavor', 'quantity', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == storeId
+        && isValidId(data.orderId)
+        && data.orderId == orderId
+        && isValidId(data.itemId)
+        && isNonEmptyString(data.department, 120)
+        && isNonEmptyString(data.brand, 120)
+        && isNonEmptyString(data.fullName, 200)
+        && isNonEmptyString(data.flavor, 200)
+        && isBoundedInt(data.quantity, 1, 100000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // Collection Rules
+    // =========================================================================
+    match /stores/{storeId} {
+      allow get: if isOwner(storeId) && isValidId(storeId);
+      allow list: if false;
+
+      allow create: if isOwner(storeId)
+        && isValidId(storeId)
+        && isValidStore(incoming(), storeId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner(storeId)
+        && isValidId(storeId)
+        && isValidStore(incoming(), storeId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Update categories and/or brand ordering
+          incoming().diff(existing()).affectedKeys().hasOnly(['departments', 'brands', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['departments', 'updatedAt'])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['brands', 'updatedAt'])
+        );
+
+      allow delete: if false;
+
+      // -----------------------------------------------------------------------
+      // Subcollection: Live Order State (1-doc active order quantities mirror)
+      // -----------------------------------------------------------------------
+      match /liveOrder/{docId} {
+        allow get: if isOwner(storeId)
+          && isValidId(storeId)
+          && isValidId(docId)
+          && docId == 'current'
+          && storeExistsForOwner(storeId);
+
+        allow list: if false;
+
+        allow create: if isOwner(storeId)
+          && isValidId(storeId)
+          && isValidId(docId)
+          && docId == 'current'
+          && isValidLiveOrder(incoming(), storeId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && storeExistsAfterForOwner(storeId);
+
+        allow update: if isOwner(storeId)
+          && isValidId(storeId)
+          && isValidId(docId)
+          && docId == 'current'
+          && isValidLiveOrder(incoming(), storeId)
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action: Update active order quantities map
+            incoming().diff(existing()).affectedKeys().hasOnly(['quantities', 'updatedAt'])
+          )
+          && storeExistsForOwner(storeId);
+
+        allow delete: if false;
+      }
+
+      // -----------------------------------------------------------------------
+      // Subcollection: Catalog Items
+      // -----------------------------------------------------------------------
+      match /items/{itemId} {
+        allow get: if isOwner(storeId)
+          && isValidId(storeId)
+          && isValidId(itemId)
+          && existing().ownerId == request.auth.uid
+          && storeExistsForOwner(storeId);
+
+        allow list: if isOwner(storeId)
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isOwner(storeId)
+          && isValidId(storeId)
+          && isValidId(itemId)
+          && isValidItem(incoming(), storeId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && storeExistsAfterForOwner(storeId);
+
+        allow update: if isOwner(storeId)
+          && isValidId(storeId)
+          && isValidId(itemId)
+          && isValidItem(incoming(), storeId)
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action 1: Adjust queued order quantity
+            incoming().diff(existing()).affectedKeys().hasOnly(['orderQty', 'updatedAt'])
+            // Action 2: Receive pending order into on-hand stock
+            || incoming().diff(existing()).affectedKeys().hasOnly(['onHand', 'orderQty', 'updatedAt'])
+            // Action 3: Rename category on item
+            || incoming().diff(existing()).affectedKeys().hasOnly(['department', 'updatedAt'])
+            // Action 4: Edit item catalog details
+            || incoming().diff(existing()).affectedKeys().hasOnly([
+              'department', 'brand', 'fullName', 'flavor', 'onHand', 'parLevel', 'orderQty', 'notes', 'updatedAt'
+            ])
+          )
+          && storeExistsForOwner(storeId);
+
+        allow delete: if isOwner(storeId)
+          && isValidId(storeId)
+          && isValidId(itemId)
+          && existing().ownerId == request.auth.uid
+          && storeExistsForOwner(storeId);
+      }
+
+      // -----------------------------------------------------------------------
+      // Subcollection: Custom Subcategories
+      // -----------------------------------------------------------------------
+      match /subcategories/{subcatId} {
+        allow get: if isOwner(storeId)
+          && isValidId(storeId)
+          && isValidId(subcatId)
+          && existing().ownerId == request.auth.uid
+          && storeExistsForOwner(storeId);
+
+        allow list: if isOwner(storeId)
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isOwner(storeId)
+          && isValidId(storeId)
+          && isValidId(subcatId)
+          && isValidSubcategory(incoming(), storeId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && storeExistsAfterForOwner(storeId);
+
+        allow update: if isOwner(storeId)
+          && isValidId(storeId)
+          && isValidId(subcatId)
+          && isValidSubcategory(incoming(), storeId)
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action: Rename parent category or subcategory label
+            incoming().diff(existing()).affectedKeys().hasOnly(['department', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['department', 'name', 'updatedAt'])
+          )
+          && storeExistsForOwner(storeId);
+
+        allow delete: if isOwner(storeId)
+          && isValidId(storeId)
+          && isValidId(subcatId)
+          && existing().ownerId == request.auth.uid
+          && storeExistsForOwner(storeId);
+      }
+
+      // -----------------------------------------------------------------------
+      // Subcollection: Logged Purchase Orders (Terminal State Locked)
+      // -----------------------------------------------------------------------
+      match /orders/{orderId} {
+        allow get: if isOwner(storeId)
+          && isValidId(storeId)
+          && isValidId(orderId)
+          && existing().ownerId == request.auth.uid
+          && storeExistsForOwner(storeId);
+
+        allow list: if isOwner(storeId)
+          && existing().ownerId == request.auth.uid;
+
+        allow create: if isOwner(storeId)
+          && isValidId(storeId)
+          && isValidId(orderId)
+          && isValidOrder(incoming(), storeId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && storeExistsAfterForOwner(storeId);
+
+        // Terminal State Locking: logged order history records are immutable
+        allow update: if false;
+
+        allow delete: if isOwner(storeId)
+          && isValidId(storeId)
+          && isValidId(orderId)
+          && existing().ownerId == request.auth.uid
+          && storeExistsForOwner(storeId);
+
+        // ---------------------------------------------------------------------
+        // Nested Subcollection: Order Line Items (Atomic with Parent Order)
+        // ---------------------------------------------------------------------
+        match /lines/{lineId} {
+          allow get: if isOwner(storeId)
+            && isValidId(storeId)
+            && isValidId(orderId)
+            && isValidId(lineId)
+            && existing().ownerId == request.auth.uid
+            && exists(/databases/$(database)/documents/stores/$(storeId)/orders/$(orderId))
+            && storeExistsForOwner(storeId);
+
+          allow list: if isOwner(storeId)
+            && existing().ownerId == request.auth.uid;
+
+          allow create: if isOwner(storeId)
+            && isValidId(storeId)
+            && isValidId(orderId)
+            && isValidId(lineId)
+            && isValidOrderLine(incoming(), storeId, orderId)
+            && incoming().createdAt == request.time
+            && incoming().updatedAt == request.time
+            && existsAfter(/databases/$(database)/documents/stores/$(storeId)/orders/$(orderId))
+            && getAfter(/databases/$(database)/documents/stores/$(storeId)/orders/$(orderId)).data.ownerId == request.auth.uid
+            && storeExistsAfterForOwner(storeId);
+
+          allow update: if false;
+
+          allow delete: if isOwner(storeId)
+            && isValidId(storeId)
+            && isValidId(orderId)
+            && isValidId(lineId)
+            && existing().ownerId == request.auth.uid
+            && storeExistsForOwner(storeId);
+        }
+      }
+    }
+  }
+}

@@ -229,7 +229,6 @@ export function Sidebar({
       return;
     }
     onSelectView('inventory');
-    onSelectDepartment(dept);
     onAddSubcategory(dept, clean);
     resetSubcatForm();
     setExpandedDept(null);

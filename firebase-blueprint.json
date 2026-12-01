@@ -1,0 +1,345 @@
+{
+  "entities": {
+    "StoreWorkspace": {
+      "title": "Store Workspace",
+      "description": "Root store configuration storing ordered category tabs and brand/subcategory order for a single owner.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the store owner."
+        },
+        "departments": {
+          "type": "array",
+          "description": "Ordered list of store category names (max 50 entries, each 1-120 chars)."
+        },
+        "brands": {
+          "type": "array",
+          "description": "Ordered list of subcategory/brand names (max 300 entries, each 1-120 chars)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the workspace was initialized."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest workspace update."
+        }
+      },
+      "required": ["ownerId", "departments", "brands", "createdAt", "updatedAt"]
+    },
+    "InventoryItem": {
+      "title": "Inventory Item",
+      "description": "A single catalog product and its active purchase order quantity.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the store owner."
+        },
+        "department": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Store category name."
+        },
+        "brand": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Subcategory or brand line name."
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Complete product name."
+        },
+        "flavor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Concise flavor or variant label."
+        },
+        "onHand": {
+          "type": "integer",
+          "description": "Current counted units on hand (0 to 1000000)."
+        },
+        "parLevel": {
+          "type": "integer",
+          "description": "Target stock par level (0 to 1000000)."
+        },
+        "orderQty": {
+          "type": "integer",
+          "description": "Queued quantity in the active order list (0 to 100000)."
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 500,
+          "description": "Optional ordering or supplier note (empty string when unset)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the product was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the product was last modified."
+        }
+      },
+      "required": [
+        "ownerId",
+        "department",
+        "brand",
+        "fullName",
+        "flavor",
+        "onHand",
+        "parLevel",
+        "orderQty",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CustomSubcategory": {
+      "title": "Custom Subcategory",
+      "description": "User-created empty subcategory folder inside a category before items are added.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the store owner."
+        },
+        "department": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Parent category name."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Subcategory name."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when updated."
+        }
+      },
+      "required": ["ownerId", "department", "name", "createdAt", "updatedAt"]
+    },
+    "OrderRecord": {
+      "title": "Order Record",
+      "description": "Completed purchase order summary logged to Order History.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the store owner."
+        },
+        "receivedAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "ISO timestamp when the order was logged."
+        },
+        "note": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300,
+          "description": "Optional supplier or order note."
+        },
+        "totalLines": {
+          "type": "integer",
+          "description": "Total distinct products in the order (1 to 5000)."
+        },
+        "totalUnits": {
+          "type": "integer",
+          "description": "Total units ordered (1 to 1000000)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["logged"],
+          "description": "Terminal status of a logged order record."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when logged."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when logged."
+        }
+      },
+      "required": [
+        "ownerId",
+        "receivedAt",
+        "note",
+        "totalLines",
+        "totalUnits",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OrderLine": {
+      "title": "Order Line",
+      "description": "Individual product line belonging to a logged OrderRecord.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the store owner."
+        },
+        "orderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent OrderRecord document ID."
+        },
+        "itemId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Catalog InventoryItem document ID."
+        },
+        "department": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Category name at order time."
+        },
+        "brand": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Subcategory name at order time."
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Product name at order time."
+        },
+        "flavor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Flavor label at order time."
+        },
+        "quantity": {
+          "type": "integer",
+          "description": "Ordered quantity (1 to 100000)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        }
+      },
+      "required": [
+        "ownerId",
+        "orderId",
+        "itemId",
+        "department",
+        "brand",
+        "fullName",
+        "flavor",
+        "quantity",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LiveOrderState": {
+      "title": "Live Order State",
+      "description": "Single lightweight real-time document mirroring active order quantities (orderQty > 0) keyed by sanitized itemId for instant multi-device sync.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the store owner."
+        },
+        "quantities": {
+          "type": "object",
+          "description": "Map of sanitized itemId to positive integer orderQty (max 1000 active entries)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the live order document was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest active order list change."
+        }
+      },
+      "required": ["ownerId", "quantities", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/stores/{storeId}": {
+      "schema": { "$ref": "#/entities/StoreWorkspace" },
+      "description": "Owner-scoped store metadata holding ordered category and brand lists."
+    },
+    "/stores/{storeId}/liveOrder/{docId}": {
+      "schema": { "$ref": "#/entities/LiveOrderState" },
+      "description": "Single-document real-time mirror of active purchase order quantities for ultra-fast multi-device sync."
+    },
+    "/stores/{storeId}/items/{itemId}": {
+      "schema": { "$ref": "#/entities/InventoryItem" },
+      "description": "Catalog products and real-time queued order quantities for the store."
+    },
+    "/stores/{storeId}/subcategories/{subcatId}": {
+      "schema": { "$ref": "#/entities/CustomSubcategory" },
+      "description": "Custom subcategories created inside store categories."
+    },
+    "/stores/{storeId}/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/OrderRecord" },
+      "description": "Immutable logged purchase order history records."
+    },
+    "/stores/{storeId}/orders/{orderId}/lines/{lineId}": {
+      "schema": { "$ref": "#/entities/OrderLine" },
+      "description": "Individual product line items belonging to a logged purchase order."
+    }
+  }
+}

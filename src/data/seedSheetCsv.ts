@@ -1,21 +1,21 @@
 // Canonical initial CSV data from the user's attached Order_List spreadsheet
 export const INITIAL_ORDER_LIST_CSV = `BRANDS,,,
-CALI 20K,,NEED TO ORDER,
-Cali 20K Blue Raspberry Lemonade,3,Cali 20K Blue Raspberry Lemonade,3
-Cali 20K Cherry Lemonade,,Cali 20K Frozen Apple Watermelon,2
-Cali 20K Coconut Banana,,Cali 20K Frozen Blackberry,1
-Cali 20K Frozen Apple Watermelon,2,Cali 20K Frozen Blue Raspberry,2
-Cali 20K Frozen Banana,,Cali 20K Frozen Lush,2
-Cali 20K Frozen Blackberry,1,Cali 20K L.A. Mint,4
-Cali 20K Frozen Blue Raspberry,2,,
+CALI 20K,,,
+Cali 20K Blue Raspberry Lemonade,,,
+Cali 20K Cherry Lemonade,,,
+Cali 20K Coconut Banana,,,
+Cali 20K Frozen Apple Watermelon,,,
+Cali 20K Frozen Banana,,,
+Cali 20K Frozen Blackberry,,,
+Cali 20K Frozen Blue Raspberry,,,
 Cali 20K Frozen Grape,,,
 Cali 20K Frozen Kiwi Lemonade,,,
-Cali 20K Frozen Lush,2,,
+Cali 20K Frozen Lush,,,
 Cali 20K Frozen Peach,,,
 Cali 20K Frozen Strawberry Raspberry,,,
 Cali 20K Frozen Watermelon,,,
 Cali 20K Kiwi Dragon Berry,,,
-Cali 20K L.A. Mint,4,,
+Cali 20K L.A. Mint,,,
 Cali 20K Mighty Mint,,,
 Cali 20K Peach Mango Watermelon,,,
 Cali 20K Peach Watermelon,,,

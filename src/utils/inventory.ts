@@ -138,11 +138,21 @@ export function extractFlavorName(fullName: string, brand: string): string {
  * Builds a deterministic URL-safe SKU identifier from department, brand, and product name.
  */
 export function makeItemId(brand: string, fullName: string, department = 'VAPES'): string {
-  const key = `${department}::${brand}::${fullName}`
+  const raw = `${department}::${brand}::${fullName}`;
+  const key = raw
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
-  return `sku-${key}`;
+  const full = `sku-${key || 'item'}`;
+  if (full.length <= 120) {
+    return full;
+  }
+  let hash = 2166136261;
+  for (let i = 0; i < raw.length; i++) {
+    hash ^= raw.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `${full.slice(0, 108)}-${(hash >>> 0).toString(36)}`;
 }
 
 /**

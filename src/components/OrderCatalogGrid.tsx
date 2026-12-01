@@ -15,9 +15,12 @@ import { parseNonNegativeInt } from '../utils/inventory';
 
 interface OrderCatalogGridProps {
   items: InventoryItem[];
+  departments?: string[];
+  customSubcategories?: Record<string, string[]>;
   selectedDepartment: string;
   selectedBrand: string;
   searchQuery?: string;
+  showOnlyOrdered?: boolean;
   onUpdateOrderQty: (id: string, qty: number) => void;
   onEditItem: (item: InventoryItem) => void;
   onDeleteItem: (item: InventoryItem) => void;
@@ -39,45 +42,90 @@ interface CategoryGroup {
 
 export function OrderCatalogGrid({
   items,
+  departments = [],
+  customSubcategories = {},
   selectedDepartment,
   selectedBrand,
   searchQuery = '',
+  showOnlyOrdered = false,
   onUpdateOrderQty,
   onEditItem,
   onDeleteItem,
   onQuickAddInGroup,
   onResetFilters,
 }: OrderCatalogGridProps) {
-  // Group items hierarchically: Category -> Subcategory -> Items
+  const isSearching = searchQuery.trim().length > 0;
+
+  // Group items hierarchically: Category -> Subcategory -> Items,
+  // also preserving newly added empty categories and empty custom subcategories
   const categoryGroups = useMemo<CategoryGroup[]>(() => {
     const deptMap = new Map<string, Map<string, SubcategoryGroup>>();
 
-    for (const item of items) {
-      let subMap = deptMap.get(item.department);
+    const ensureDept = (dept: string) => {
+      let subMap = deptMap.get(dept);
       if (!subMap) {
         subMap = new Map<string, SubcategoryGroup>();
-        deptMap.set(item.department, subMap);
+        deptMap.set(dept, subMap);
       }
+      return subMap;
+    };
 
-      const key = `${item.department}:::${item.brand}`;
+    const ensureSub = (dept: string, brand: string) => {
+      const subMap = ensureDept(dept);
+      const key = `${dept}:::${brand}`;
       let group = subMap.get(key);
       if (!group) {
         group = {
           key,
-          department: item.department,
-          brand: item.brand,
+          department: dept,
+          brand,
           items: [],
         };
         subMap.set(key, group);
       }
+      return group;
+    };
+
+    // Preserve department order when not filtering by search or ordered-only
+    if (!isSearching && !showOnlyOrdered) {
+      const targetDepts =
+        selectedDepartment === 'ALL'
+          ? departments
+          : departments.includes(selectedDepartment)
+            ? [selectedDepartment]
+            : [selectedDepartment];
+
+      for (const dept of targetDepts) {
+        if (!dept) continue;
+        ensureDept(dept);
+      }
+    }
+
+    for (const item of items) {
+      const group = ensureSub(item.department, item.brand);
       group.items.push(item);
+    }
+
+    // Keep newly added empty custom subcategories visible in their category
+    if (!isSearching && !showOnlyOrdered) {
+      const targetDepts =
+        selectedDepartment === 'ALL' ? Array.from(deptMap.keys()) : [selectedDepartment];
+
+      for (const dept of targetDepts) {
+        const customSubs = customSubcategories[dept] ?? [];
+        for (const sub of customSubs) {
+          if (selectedBrand === 'ALL' || selectedBrand === sub) {
+            ensureSub(dept, sub);
+          }
+        }
+      }
     }
 
     return Array.from(deptMap.entries()).map(([department, subMap]) => ({
       department,
       subcategories: Array.from(subMap.values()),
     }));
-  }, [items]);
+  }, [items, departments, customSubcategories, selectedDepartment, selectedBrand, isSearching, showOnlyOrdered]);
 
   // Strict single-open state:
   // Only ONE category list open at a time, and only ONE subcategory product panel open in front at a time
@@ -86,8 +134,6 @@ export function OrderCatalogGrid({
   const prevDepartmentRef = useRef<string>(selectedDepartment);
   const prevBrandRef = useRef<string>(selectedBrand);
   const frontBodyRef = useRef<HTMLDivElement>(null);
-
-  const isSearching = searchQuery.trim().length > 0;
 
   // Sync open category & subcategory cleanly without auto-expanding the first subcategory by default
   useEffect(() => {
@@ -185,40 +231,54 @@ export function OrderCatalogGrid({
     setOpenSubcategoryKey((prev) => (prev === subKey ? null : subKey));
   };
 
-  if (items.length === 0) {
+  const isEmptySingleDepartment =
+    selectedDepartment !== 'ALL' &&
+    categoryGroups.length === 1 &&
+    categoryGroups[0].subcategories.length === 0;
+
+  if (categoryGroups.length === 0 || isEmptySingleDepartment) {
+    const emptyDept = selectedDepartment !== 'ALL' ? selectedDepartment : null;
+    const emptyBrand = selectedBrand !== 'ALL' ? selectedBrand : null;
+
     return (
       <div className="ios-glass-panel rounded-3xl border py-14 px-6 text-center">
         <div className="w-12 h-12 rounded-2xl bg-indigo-100/80 text-indigo-600 flex items-center justify-center mx-auto mb-3 ring-1 ring-white/80">
           <ShoppingBag className="w-5 h-5" aria-hidden="true" />
         </div>
         <p className="text-sm font-bold text-slate-900">
-          {selectedBrand !== 'ALL'
-            ? `No items in "${selectedBrand}" yet`
-            : 'No items match your current filter'}
+          {emptyBrand
+            ? `No items in "${emptyBrand}" yet`
+            : emptyDept && !isSearching && !showOnlyOrdered
+              ? `No items in "${emptyDept}" yet`
+              : 'No items match your current filter'}
         </p>
         <p className="mt-1 text-xs text-slate-600 max-w-sm mx-auto">
-          {selectedBrand !== 'ALL' && selectedDepartment !== 'ALL'
+          {emptyBrand && emptyDept
             ? 'Add your first item to this subcategory or switch back to all subcategories.'
-            : 'Try clearing your search text or choosing another category.'}
+            : emptyDept && !isSearching && !showOnlyOrdered
+              ? 'Add your first product or create a subcategory from the sidebar.'
+              : 'Try clearing your search text or choosing another category.'}
         </p>
         <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-          {selectedDepartment !== 'ALL' && selectedBrand !== 'ALL' && (
+          {emptyDept && !isSearching && !showOnlyOrdered && (
             <button
               type="button"
-              onClick={() => onQuickAddInGroup(selectedDepartment, selectedBrand)}
+              onClick={() => onQuickAddInGroup(emptyDept, emptyBrand ?? '')}
               className="inline-flex items-center gap-1.5 px-4 min-h-[42px] text-xs font-semibold text-white bg-indigo-600/95 rounded-2xl hover:bg-indigo-700 shadow-sm transition-colors"
             >
               <Plus className="w-4 h-4" aria-hidden="true" />
-              <span>Add Item to {selectedBrand}</span>
+              <span>{emptyBrand ? `Add Item to ${emptyBrand}` : `Add Item to ${emptyDept}`}</span>
             </button>
           )}
-          <button
-            type="button"
-            onClick={onResetFilters}
-            className="inline-flex items-center px-4 min-h-[42px] text-xs font-semibold text-slate-700 bg-white/75 hover:bg-white border border-white/85 rounded-2xl transition-colors"
-          >
-            Reset Filters
-          </button>
+          {(isSearching || showOnlyOrdered || emptyBrand) && (
+            <button
+              type="button"
+              onClick={onResetFilters}
+              className="inline-flex items-center px-4 min-h-[42px] text-xs font-semibold text-slate-700 bg-white/75 hover:bg-white border border-white/85 rounded-2xl transition-colors"
+            >
+              Reset Filters
+            </button>
+          )}
         </div>
       </div>
     );
@@ -472,9 +532,36 @@ export function OrderCatalogGrid({
 
           {/* Front-Layer Scrollable Product Cards Grid */}
           <div ref={frontBodyRef} className="flex-1 overflow-y-auto p-4 sm:p-5 bg-slate-50/60">
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {activeSubcategoryGroup.items.map((item) => renderProductCard(item, theme, true))}
-            </div>
+            {activeSubcategoryGroup.items.length === 0 ? (
+              <div className="py-12 px-4 text-center">
+                <div className="w-11 h-11 rounded-2xl bg-indigo-100/80 text-indigo-600 flex items-center justify-center mx-auto mb-3 ring-1 ring-white/80">
+                  <ShoppingBag className="w-5 h-5" aria-hidden="true" />
+                </div>
+                <p className="text-sm font-bold text-slate-900">
+                  No items in "{activeSubcategoryGroup.brand}" yet
+                </p>
+                <p className="mt-1 text-xs text-slate-600 max-w-xs mx-auto">
+                  Tap Add Item to add your first flavor or product into this subcategory.
+                </p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onQuickAddInGroup(
+                      activeSubcategoryGroup.department,
+                      activeSubcategoryGroup.brand
+                    )
+                  }
+                  className="mt-4 inline-flex items-center gap-1.5 px-4 min-h-[40px] text-xs font-semibold text-white bg-indigo-600/95 rounded-2xl hover:bg-indigo-700 shadow-sm transition-colors"
+                >
+                  <Plus className="w-4 h-4" aria-hidden="true" />
+                  <span>Add First Item</span>
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {activeSubcategoryGroup.items.map((item) => renderProductCard(item, theme, true))}
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -535,7 +622,23 @@ export function OrderCatalogGrid({
 
               {isCatOpen && (
                 <div className="px-3 pb-3 pt-1 space-y-2 border-t border-white/70">
-                  {cat.subcategories.map((group) => renderSubcategoryRow(group))}
+                  {cat.subcategories.length === 0 ? (
+                    <div className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-2xl bg-white/60 border border-white/80">
+                      <span className="text-xs font-medium text-slate-600">
+                        No items or subcategories in {cat.department} yet
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onQuickAddInGroup(cat.department, '')}
+                        className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border border-white/80 ${theme.softBg} ${theme.softText} ${theme.softHover} shadow-xs transition-colors whitespace-nowrap shrink-0`}
+                      >
+                        <PlusCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>Add Item</span>
+                      </button>
+                    </div>
+                  ) : (
+                    cat.subcategories.map((group) => renderSubcategoryRow(group))
+                  )}
                 </div>
               )}
             </div>

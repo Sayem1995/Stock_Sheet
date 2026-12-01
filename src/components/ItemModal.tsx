@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { InventoryItem } from '../types/inventory';
 import { extractFlavorName, parseNonNegativeInt } from '../utils/inventory';
 
@@ -69,8 +69,23 @@ export function ItemModal({
     return getSubcategoriesForDept(deptSelect);
   }, [allItems, customSubcategories, deptSelect]);
 
+  const wasOpenRef = useRef(false);
+  const prevEditingIdRef = useRef<string | null>(null);
+
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      wasOpenRef.current = false;
+      prevEditingIdRef.current = null;
+      return;
+    }
+
+    const nextEditingId = editingItem?.id ?? null;
+    if (wasOpenRef.current && prevEditingIdRef.current === nextEditingId) {
+      return;
+    }
+    wasOpenRef.current = true;
+    prevEditingIdRef.current = nextEditingId;
+
     if (editingItem) {
       const hasDept = departments.includes(editingItem.department);
       setDeptSelect(hasDept ? editingItem.department : NEW_DEPT_SENTINEL);

@@ -6,6 +6,7 @@ import { canonicalProductKey, parseOrderListCsv } from './inventory';
 const STORAGE_KEY_V2 = 'stocksheet_inventory_state_v2';
 const STORAGE_KEY_V1 = 'stocksheet_inventory_state_v1';
 const SODA_CANDIES_SYNC_KEY = 'stocksheet_soda_candies_sync_v1';
+const CIGARETTES_SYNC_KEY = 'stocksheet_cigarettes_sync_v1';
 
 const LEGACY_SODA_CANDIES_BRANDS = new Set([
   'Exotic & Classic Sodas',
@@ -116,6 +117,69 @@ function syncSodaCandiesCatalogIfNeeded(
   return updated;
 }
 
+function syncCigarettesCatalogIfNeeded(
+  state: PersistedInventoryState
+): PersistedInventoryState {
+  try {
+    if (window.localStorage.getItem(CIGARETTES_SYNC_KEY) === 'done') {
+      return state;
+    }
+  } catch {
+    return state;
+  }
+
+  const cigSeed = NON_VAPE_DEPARTMENT_SEEDS.find((s) => s.department === 'CIGARETTES');
+  if (!cigSeed) return state;
+
+  const now = new Date().toISOString();
+  const parsedCigs = parseOrderListCsv(cigSeed.csv, now, 'CIGARETTES');
+
+  const existingKeys = new Set(
+    state.items.map((i) => canonicalProductKey(i.department, i.brand, i.fullName, i.flavor))
+  );
+
+  const additions: InventoryItem[] = [];
+  for (const item of parsedCigs.items) {
+    const key = canonicalProductKey(item.department, item.brand, item.fullName, item.flavor);
+    if (!existingKeys.has(key)) {
+      existingKeys.add(key);
+      additions.push(item);
+    }
+  }
+
+  let nextDepartments = state.departments;
+  if (!state.departments.includes('CIGARETTES')) {
+    const wrapsIdx = state.departments.indexOf('WRAPS, BLUNTS & PAPERS');
+    if (wrapsIdx >= 0) {
+      nextDepartments = [
+        ...state.departments.slice(0, wrapsIdx + 1),
+        'CIGARETTES',
+        ...state.departments.slice(wrapsIdx + 1),
+      ];
+    } else {
+      nextDepartments = [...state.departments, 'CIGARETTES'];
+    }
+  }
+
+  const nextBrands = Array.from(new Set([...state.brands, ...parsedCigs.brands]));
+
+  const updated: PersistedInventoryState = {
+    ...state,
+    departments: nextDepartments,
+    items: [...state.items, ...additions],
+    brands: nextBrands,
+  };
+
+  try {
+    window.localStorage.setItem(STORAGE_KEY_V2, JSON.stringify(updated));
+    window.localStorage.setItem(CIGARETTES_SYNC_KEY, 'done');
+  } catch {
+    // Ignore storage quota errors gracefully
+  }
+
+  return updated;
+}
+
 export function loadInventoryState(): PersistedInventoryState {
   try {
     const rawV2 = window.localStorage.getItem(STORAGE_KEY_V2);
@@ -135,7 +199,7 @@ export function loadInventoryState(): PersistedInventoryState {
               : {},
           history: Array.isArray(parsed.history) ? parsed.history : [],
         };
-        return syncSodaCandiesCatalogIfNeeded(loaded);
+        return syncCigarettesCatalogIfNeeded(syncSodaCandiesCatalogIfNeeded(loaded));
       }
     }
 
@@ -157,6 +221,7 @@ export function loadInventoryState(): PersistedInventoryState {
         const mergedBrands = Array.from(new Set([...(parsedV1.brands ?? []), ...seed.brands]));
         try {
           window.localStorage.setItem(SODA_CANDIES_SYNC_KEY, 'done');
+          window.localStorage.setItem(CIGARETTES_SYNC_KEY, 'done');
         } catch {
           // Ignore storage quota errors
         }
@@ -178,6 +243,7 @@ export function loadInventoryState(): PersistedInventoryState {
     const fresh = createSeedState();
     try {
       window.localStorage.setItem(SODA_CANDIES_SYNC_KEY, 'done');
+      window.localStorage.setItem(CIGARETTES_SYNC_KEY, 'done');
     } catch {
       // Ignore storage quota errors
     }
