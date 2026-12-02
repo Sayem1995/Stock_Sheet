@@ -19,16 +19,34 @@ export class FirebaseErrorBoundary extends Component<Props, State> {
 
   static getDerivedStateFromError(error: Error): State {
     let friendly = 'Something went wrong while syncing your store catalog.';
+    const rawMessage = error.message || '';
+    if (
+      rawMessage.includes('INTERNAL ASSERTION FAILED') ||
+      rawMessage.includes('ID: b815') ||
+      rawMessage.includes('ID: ca9')
+    ) {
+      return {
+        hasError: true,
+        message: 'Your live sync session needed a quick refresh. Tap Reload StockSheet to reconnect.',
+      };
+    }
     try {
-      const parsed = JSON.parse(error.message) as { error?: string; operationType?: string };
+      const parsed = JSON.parse(rawMessage) as { error?: string; operationType?: string };
       if (parsed.error && parsed.error.toLowerCase().includes('quota')) {
         friendly = 'Daily cloud sync quota was reached. Please try again tomorrow.';
       } else if (parsed.error && parsed.error.toLowerCase().includes('permission')) {
         friendly = 'Cloud sync permission check failed. Please sign out and sign back in with Google.';
+      } else if (
+        parsed.error &&
+        (parsed.error.includes('INTERNAL ASSERTION FAILED') ||
+          parsed.error.includes('ID: b815') ||
+          parsed.error.includes('ID: ca9'))
+      ) {
+        friendly = 'Your live sync session needed a quick refresh. Tap Reload StockSheet to reconnect.';
       }
     } catch {
-      if (error.message) {
-        friendly = error.message;
+      if (rawMessage) {
+        friendly = rawMessage;
       }
     }
     return { hasError: true, message: friendly };

@@ -16,6 +16,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AppView } from '../types/inventory';
 import { getDepartmentTheme } from '../utils/departmentTheme';
+import { groupSubcategoriesBySection } from '../utils/subcategorySections';
 
 interface SidebarProps {
   activeView: AppView;
@@ -246,7 +247,31 @@ export function Sidebar({
     const theme = getDepartmentTheme(dept, index);
     const isSelectedDept = activeView === 'inventory' && selectedDepartment === dept;
     const subcategories = subcategoriesByDepartment[dept] ?? [];
+    const sectionedSubcategories = groupSubcategoriesBySection(
+      dept,
+      subcategories,
+      (subcat) => subcat
+    );
     const isAddingHere = addingForDept === dept;
+
+    const renderSubcatButton = (subcat: string) => {
+      const isActiveSubcat = isSelectedDept && selectedBrand === subcat;
+      return (
+        <button
+          key={subcat}
+          type="button"
+          onClick={() => handleSubcategoryClick(dept, subcat)}
+          aria-pressed={isActiveSubcat}
+          className={`w-full flex items-center px-3 min-h-[38px] sm:min-h-[36px] text-xs font-medium rounded-xl transition-all duration-150 text-left ${
+            isActiveSubcat
+              ? `${theme.solidBg} ${theme.solidText} font-semibold shadow-xs`
+              : 'text-slate-700 hover:bg-white/85 hover:text-slate-950'
+          }`}
+        >
+          <span className="truncate">{subcat}</span>
+        </button>
+      );
+    };
 
     return (
       <div className="space-y-1">
@@ -263,24 +288,20 @@ export function Sidebar({
           <span className="truncate">All Subcategories</span>
         </button>
 
-        {subcategories.map((subcat) => {
-          const isActiveSubcat = isSelectedDept && selectedBrand === subcat;
-          return (
-            <button
-              key={subcat}
-              type="button"
-              onClick={() => handleSubcategoryClick(dept, subcat)}
-              aria-pressed={isActiveSubcat}
-              className={`w-full flex items-center px-3 min-h-[38px] sm:min-h-[36px] text-xs font-medium rounded-xl transition-all duration-150 text-left ${
-                isActiveSubcat
-                  ? `${theme.solidBg} ${theme.solidText} font-semibold shadow-xs`
-                  : 'text-slate-700 hover:bg-white/85 hover:text-slate-950'
-              }`}
-            >
-              <span className="truncate">{subcat}</span>
-            </button>
-          );
-        })}
+        {sectionedSubcategories && sectionedSubcategories.length > 0 ? (
+          <div className="space-y-2.5 pt-1">
+            {sectionedSubcategories.map((section) => (
+              <div key={section.id} className="space-y-1">
+                <div className="px-2.5 pt-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+                  {section.label}
+                </div>
+                {section.entries.map((subcat) => renderSubcatButton(subcat))}
+              </div>
+            ))}
+          </div>
+        ) : (
+          subcategories.map((subcat) => renderSubcatButton(subcat))
+        )}
 
         {isAddingHere ? (
           <form

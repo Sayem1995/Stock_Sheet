@@ -12,6 +12,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { InventoryItem } from '../types/inventory';
 import { getDepartmentTheme } from '../utils/departmentTheme';
 import { parseNonNegativeInt } from '../utils/inventory';
+import { groupSubcategoriesBySection } from '../utils/subcategorySections';
 
 interface OrderCatalogGridProps {
   items: InventoryItem[];
@@ -131,6 +132,7 @@ export function OrderCatalogGrid({
   // Only ONE category list open at a time, and only ONE subcategory product panel open in front at a time
   const [openCategory, setOpenCategory] = useState<string | null>(null);
   const [openSubcategoryKey, setOpenSubcategoryKey] = useState<string | null>(null);
+  const [selectedSectionId, setSelectedSectionId] = useState<string>('ALL');
   const prevDepartmentRef = useRef<string>(selectedDepartment);
   const prevBrandRef = useRef<string>(selectedBrand);
   const frontBodyRef = useRef<HTMLDivElement>(null);
@@ -141,6 +143,9 @@ export function OrderCatalogGrid({
     const brandChanged = prevBrandRef.current !== selectedBrand;
     prevDepartmentRef.current = selectedDepartment;
     prevBrandRef.current = selectedBrand;
+    if (departmentChanged) {
+      setSelectedSectionId('ALL');
+    }
 
     if (categoryGroups.length === 0) {
       setOpenCategory(null);
@@ -568,13 +573,112 @@ export function OrderCatalogGrid({
     );
   };
 
+  const renderSubcategoryListForCategory = (
+    cat: CategoryGroup,
+    showSectionTabs: boolean
+  ) => {
+    const theme = getDepartmentTheme(cat.department);
+    const sections = groupSubcategoriesBySection(
+      cat.department,
+      cat.subcategories,
+      (g) => g.brand,
+      (g) => g.items
+    );
+
+    if (!sections || sections.length === 0) {
+      return (
+        <div className="space-y-2.5">
+          {cat.subcategories.map((group) => renderSubcategoryRow(group))}
+        </div>
+      );
+    }
+
+    const activeSectionId =
+      showSectionTabs &&
+      selectedSectionId !== 'ALL' &&
+      sections.some((s) => s.id === selectedSectionId)
+        ? selectedSectionId
+        : 'ALL';
+
+    const visibleSections =
+      activeSectionId === 'ALL'
+        ? sections
+        : sections.filter((s) => s.id === activeSectionId);
+
+    return (
+      <div className="space-y-4">
+        {showSectionTabs && sections.length > 1 && (
+          <div
+            role="tablist"
+            aria-label={`${cat.department} sections`}
+            className="inline-flex flex-wrap items-center gap-1 p-1 bg-white/55 backdrop-blur-xl border border-white/85 rounded-2xl shadow-xs"
+          >
+            <button
+              type="button"
+              role="tab"
+              data-glass={activeSectionId === 'ALL' ? undefined : 'plain'}
+              aria-selected={activeSectionId === 'ALL'}
+              onClick={() => setSelectedSectionId('ALL')}
+              className={`px-3.5 min-h-[34px] sm:min-h-[32px] text-xs font-semibold rounded-xl transition-all whitespace-nowrap ${
+                activeSectionId === 'ALL'
+                  ? `${theme.solidBg} ${theme.solidText} shadow-xs`
+                  : 'text-slate-700 hover:text-slate-950 hover:bg-white/60'
+              }`}
+            >
+              All Sections
+            </button>
+            {sections.map((section) => {
+              const isSelected = activeSectionId === section.id;
+              return (
+                <button
+                  key={section.id}
+                  type="button"
+                  role="tab"
+                  data-glass={isSelected ? undefined : 'plain'}
+                  aria-selected={isSelected}
+                  onClick={() => setSelectedSectionId(section.id)}
+                  className={`px-3.5 min-h-[34px] sm:min-h-[32px] text-xs font-semibold rounded-xl transition-all whitespace-nowrap ${
+                    isSelected
+                      ? `${theme.solidBg} ${theme.solidText} shadow-xs`
+                      : 'text-slate-700 hover:text-slate-950 hover:bg-white/60'
+                  }`}
+                >
+                  {section.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="space-y-5">
+          {visibleSections.map((section) => (
+            <div key={section.id} className="space-y-2.5">
+              <div
+                className={`flex items-center gap-2 px-3.5 py-2 rounded-2xl border border-white/80 backdrop-blur-md ${theme.softBg} ${theme.softText}`}
+              >
+                <span
+                  className={`w-2 h-2 rounded-full shrink-0 ${theme.swatchBg}`}
+                  aria-hidden="true"
+                />
+                <h3 className="text-xs font-extrabold uppercase tracking-wider">
+                  {section.label}
+                </h3>
+              </div>
+              <div className="space-y-2.5">
+                {section.entries.map((group) => renderSubcategoryRow(group))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  };
+
   // When viewing a specific category, render its subcategories directly as single-open dropdown triggers
   if (selectedDepartment !== 'ALL' && categoryGroups.length === 1) {
     return (
       <>
-        <div className="space-y-2.5">
-          {categoryGroups[0].subcategories.map((group) => renderSubcategoryRow(group))}
-        </div>
+        {renderSubcategoryListForCategory(categoryGroups[0], true)}
         {renderFrontProductOverlay()}
       </>
     );
@@ -637,7 +741,7 @@ export function OrderCatalogGrid({
                       </button>
                     </div>
                   ) : (
-                    cat.subcategories.map((group) => renderSubcategoryRow(group))
+                    renderSubcategoryListForCategory(cat, false)
                   )}
                 </div>
               )}

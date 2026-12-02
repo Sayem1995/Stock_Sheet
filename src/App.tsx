@@ -37,6 +37,7 @@ import {
   cloudReplaceOrMergeCatalog,
   cloudSaveItem,
   cloudUpdateOrderQty,
+  isOfflineOrUnavailableError,
   sanitizeDocId,
   subscribeToCloudStore,
   type CloudStoreSubscription,
@@ -115,11 +116,38 @@ export default function App() {
     throw cloudFatalError;
   }
 
+  const isFatalCloudError = (error: unknown): boolean => {
+    if (isOfflineOrUnavailableError(error)) return false;
+    const rawMsg =
+      error instanceof Error ? error.message : typeof error === 'string' ? error : String(error ?? '');
+    let innerMsg = rawMsg;
+    try {
+      const parsed = JSON.parse(rawMsg) as { error?: string };
+      if (typeof parsed.error === 'string') {
+        innerMsg = parsed.error;
+      }
+    } catch {
+      // Not a JSON-wrapped Firestore error
+    }
+    if (isOfflineOrUnavailableError(innerMsg)) return false;
+    const lower = innerMsg.toLowerCase();
+    return (
+      lower.includes('quota') ||
+      lower.includes('resource-exhausted') ||
+      lower.includes('permission') ||
+      lower.includes('insufficient permissions')
+    );
+  };
+
   const runCloudMutation = (task: () => Promise<void>) => {
     void task().catch((error) => {
-      if (error instanceof Error) {
+      if (error instanceof Error && isFatalCloudError(error)) {
         setCloudFatalError(error);
+        return;
       }
+      console.warn('Transient cloud write hiccup (retrying sync in background):', error);
+      setToastMessage('Connection hiccup — retrying cloud sync...');
+      void cloudSyncRef.current?.forceSyncNow();
     });
   };
 
@@ -214,6 +242,10 @@ export default function App() {
           );
         },
         onSyncError: (err) => {
+          if (!isFatalCloudError(err)) {
+            console.warn('Transient cloud sync hiccup ignored:', err);
+            return;
+          }
           // If a member's access was just revoked by the owner, cleanly fall back to their own store
           if (!isStoreOwner && userUid) {
             setPreferredStoreId(userUid);

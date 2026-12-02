@@ -3,13 +3,9 @@ import {
   collection,
   deleteDoc,
   deleteField,
-  disableNetwork,
   doc,
-  enableNetwork,
   getDoc,
-  getDocFromServer,
   getDocs,
-  getDocsFromServer,
   onSnapshot,
   query,
   serverTimestamp,
@@ -19,7 +15,6 @@ import {
   where,
   writeBatch,
   type DocumentData,
-  type Query,
   type QuerySnapshot,
   type WriteBatch,
 } from 'firebase/firestore';
@@ -180,25 +175,14 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   });
 }
 
-let networkResetInFlight: Promise<void> | null = null;
-let lastNetworkResetMs = 0;
-
-async function recoverFirestoreNetwork(): Promise<void> {
-  const now = Date.now();
-  if (networkResetInFlight) return networkResetInFlight;
-  if (now - lastNetworkResetMs < 8000) return;
-  lastNetworkResetMs = now;
-  networkResetInFlight = (async () => {
-    try {
-      await disableNetwork(db);
-      await enableNetwork(db);
-    } catch {
-      // Ignore network toggle errors
-    } finally {
-      networkResetInFlight = null;
-    }
-  })();
-  return networkResetInFlight;
+function isFirestoreInternalAssertionError(err: unknown): boolean {
+  const message =
+    err instanceof Error ? err.message : typeof err === 'string' ? err : String(err ?? '');
+  return (
+    message.includes('INTERNAL ASSERTION FAILED') ||
+    message.includes('ID: ca9') ||
+    message.includes('ID: b815')
+  );
 }
 
 interface FirestoreRestValue {
@@ -350,10 +334,13 @@ function buildQuantitiesMapFromItems(items: InventoryItem[]): Record<string, num
 
 async function runWriteWithSocketRecovery<T>(fn: () => Promise<T>): Promise<T> {
   try {
-    return await withTimeout(fn(), SDK_TIMEOUT_MS + 1500);
+    return await withTimeout(fn(), 12_000);
   } catch (err) {
-    if (err instanceof Error && err.message === 'firestore-timeout') {
-      await recoverFirestoreNetwork();
+    if (
+      (err instanceof Error && err.message === 'firestore-timeout') ||
+      isOfflineOrUnavailableError(err)
+    ) {
+      await new Promise((resolve) => window.setTimeout(resolve, 500));
       return await fn();
     }
     throw err;
@@ -366,24 +353,13 @@ async function ensureLiveOrderExists(uid: string): Promise<boolean> {
   if (knownLiveOrderExistsByUid.has(uid)) return true;
   const liveOrderRef = doc(db, 'stores', uid, 'liveOrder', 'current');
   try {
-    const snap = await withTimeout(getDocFromServer(liveOrderRef), SDK_TIMEOUT_MS);
+    const snap = await withTimeout(getDoc(liveOrderRef), SDK_TIMEOUT_MS);
     if (snap.exists()) {
       knownLiveOrderExistsByUid.add(uid);
       return true;
     }
     return false;
-  } catch (err) {
-    if (isOfflineOrUnavailableError(err)) {
-      try {
-        const cached = await getDoc(liveOrderRef);
-        if (cached.exists()) {
-          knownLiveOrderExistsByUid.add(uid);
-          return true;
-        }
-      } catch {
-        // Treat as missing so caller creates cleanly
-      }
-    }
+  } catch {
     return false;
   }
 }
@@ -670,22 +646,49 @@ function isUpdateMissingDocError(error: unknown): boolean {
   return isNotFoundFirestoreError(error) || isPermissionDeniedFirestoreError(error);
 }
 
-function isOfflineOrUnavailableError(error: unknown): boolean {
+export function isOfflineOrUnavailableError(error: unknown): boolean {
+  if (isFirestoreInternalAssertionError(error)) {
+    return true;
+  }
   if (typeof error === 'object' && error !== null && 'code' in error) {
-    const code = String((error as { code?: unknown }).code);
-    return code === 'unavailable' || code.endsWith('/unavailable');
+    const code = String((error as { code?: unknown }).code).toLowerCase();
+    if (
+      code === 'unavailable' ||
+      code.endsWith('/unavailable') ||
+      code === 'deadline-exceeded' ||
+      code.endsWith('/deadline-exceeded') ||
+      code === 'cancelled' ||
+      code.endsWith('/cancelled') ||
+      code === 'aborted' ||
+      code.endsWith('/aborted') ||
+      code === 'internal' ||
+      code.endsWith('/internal') ||
+      code === 'unauthenticated' ||
+      code.endsWith('/unauthenticated')
+    ) {
+      return true;
+    }
   }
-  if (error instanceof Error) {
-    const msg = error.message.toLowerCase();
-    return (
-      msg.includes('client is offline') ||
-      msg.includes('unavailable') ||
-      msg.includes('firestore-timeout') ||
-      msg.includes('abort') ||
-      msg.includes('failed to fetch')
-    );
-  }
-  return false;
+  const msg = (
+    error instanceof Error ? error.message : typeof error === 'string' ? error : String(error ?? '')
+  ).toLowerCase();
+  return (
+    msg.includes('client is offline') ||
+    msg.includes('unavailable') ||
+    msg.includes('deadline-exceeded') ||
+    msg.includes('deadline exceeded') ||
+    msg.includes('firestore-timeout') ||
+    msg.includes('timeout') ||
+    msg.includes('abort') ||
+    msg.includes('cancelled') ||
+    msg.includes('canceled') ||
+    msg.includes('failed to fetch') ||
+    msg.includes('load failed') ||
+    msg.includes('network') ||
+    msg.includes('fetch failed') ||
+    msg.includes('socket') ||
+    msg.includes('connection')
+  );
 }
 
 const activeSeedByUid = new Map<string, Promise<void>>();
@@ -949,16 +952,6 @@ function mapOrderLinesSnapshot(snapshot: QuerySnapshot<DocumentData>): OrderReco
   });
 }
 
-async function getDocsPreferServer(q: Query<DocumentData>): Promise<QuerySnapshot<DocumentData>> {
-  try {
-    return await getDocsFromServer(q);
-  } catch (error) {
-    if (isOfflineOrUnavailableError(error)) {
-      return await getDocs(q);
-    }
-    throw error;
-  }
-}
 
 /**
  * Seeds a new or empty cloud workspace with the user's current catalog & order state.
@@ -1262,6 +1255,10 @@ export function subscribeToCloudStore(
   };
 
   const reportError = (err: unknown, op: OperationType, path: string) => {
+    if (isFirestoreInternalAssertionError(err) || isOfflineOrUnavailableError(err)) {
+      console.warn(`Transient cloud sync hiccup (${op} ${path}):`, err);
+      return;
+    }
     try {
       handleFirestoreError(err, op, path);
     } catch (wrapped) {
@@ -1304,11 +1301,12 @@ export function subscribeToCloudStore(
     pullInFlight = true;
     const startEpoch = getMutationEpoch(uid);
     try {
-      // Fast WebChannel-immune REST check first (bypasses iOS Safari WebChannel freezes completely).
-      // Reads only 2 tiny docs (stores/{uid} + liveOrder/current) unless catalog metadata changed.
+      // Fast WebChannel-immune REST check (bypasses Safari WebChannel stalls and never
+      // collides with active SDK onSnapshot WatchStream targets). Works for both store owners
+      // and invited team members via their Firebase ID token.
       let idToken: string | null = null;
       try {
-        if (auth.currentUser && auth.currentUser.uid === uid) {
+        if (auth.currentUser) {
           idToken = await auth.currentUser.getIdToken();
         }
       } catch {
@@ -1409,103 +1407,14 @@ export function subscribeToCloudStore(
             }
           }
         } catch {
-          // Fall through to SDK getDocFromServer below
+          // Ignore transient REST heartbeat errors; live onSnapshot listeners remain active
         }
       }
-
-      // SDK fallback with strict timeout so stalled sockets never lock pullInFlight
-      const [serverStoreSnap, serverLiveOrderSnap] = await withTimeout(
-        Promise.all([getDocFromServer(storeRef), getDocFromServer(liveOrderRef)]),
-        SDK_TIMEOUT_MS
-      );
-      if (cancelled || !serverStoreSnap.exists() || getMutationEpoch(uid) !== startEpoch) return;
-
-      let sdkLiveOrderUpdated = false;
-      let sdkMissingOrderedItem = false;
-      if (serverLiveOrderSnap.exists()) {
-        const liveData = serverLiveOrderSnap.data();
-        const liveMs = toMillis(liveData.updatedAt);
-        if (force || liveMs === 0 || liveMs > lastSyncedLiveOrderMs) {
-          liveOrderQuantities = parseLiveOrderMapFromSdk(liveData);
-          hasServerLiveOrder = true;
-          if (liveMs > lastSyncedLiveOrderMs) {
-            lastSyncedLiveOrderMs = liveMs;
-          }
-          sdkLiveOrderUpdated = true;
-          sdkMissingOrderedItem = hasMissingOrderedItems(liveOrderQuantities);
-        }
-      }
-
-      const storeData = serverStoreSnap.data();
-      const serverUpdatedMs = toMillis(storeData.updatedAt);
-      if (serverUpdatedMs > latestObservedStoreUpdatedMs) {
-        latestObservedStoreUpdatedMs = serverUpdatedMs;
-      }
-
-      if (
-        !force &&
-        !sdkMissingOrderedItem &&
-        serverUpdatedMs > 0 &&
-        serverUpdatedMs <= lastSyncedServerUpdatedMs
-      ) {
-        if (sdkLiveOrderUpdated) {
-          emitState();
-        }
-        return;
-      }
-
-      const [serverItemsSnap, serverSubcatsSnap, serverOrdersSnap] = await withTimeout(
-        Promise.all([
-          getDocsFromServer(itemsQuery),
-          getDocsFromServer(subcatsQuery),
-          getDocsFromServer(ordersQuery),
-        ]),
-        SDK_TIMEOUT_MS + 2500
-      );
-      if (cancelled || getMutationEpoch(uid) !== startEpoch) return;
-
-      applyStoreData(storeData);
-      items = mapItemsSnapshot(uid, serverItemsSnap, true);
-      itemsLoaded = true;
-      hasServerItems = true;
-      customSubcategories = mapSubcategoriesSnapshot(serverSubcatsSnap);
-      hasServerSubcats = true;
-      orderMetaList = mapOrderMetaSnapshot(serverOrdersSnap);
-      hasServerOrders = true;
-
-      const activeOrderIds = new Set(orderMetaList.map((o) => o.id));
-      for (const existingOrderId of Array.from(orderLinesByOrderId.keys())) {
-        if (!activeOrderIds.has(existingOrderId)) {
-          orderLinesByOrderId.delete(existingOrderId);
-        }
-      }
-
-      if (orderMetaList.length > 0) {
-        await Promise.all(
-          orderMetaList.map(async (orderMeta) => {
-            const linesQ = query(
-              collection(db, 'stores', uid, 'orders', orderMeta.id, 'lines'),
-              where('ownerId', '==', uid)
-            );
-            const lineSnap = await withTimeout(getDocsFromServer(linesQ), SDK_TIMEOUT_MS);
-            if (!cancelled && getMutationEpoch(uid) === startEpoch) {
-              orderLinesByOrderId.set(orderMeta.id, mapOrderLinesSnapshot(lineSnap));
-            }
-          })
-        );
-      }
-
-      if (cancelled || getMutationEpoch(uid) !== startEpoch) return;
-      if (serverUpdatedMs > lastSyncedServerUpdatedMs) {
-        lastSyncedServerUpdatedMs = serverUpdatedMs;
-      }
-      emitState();
     } catch (error) {
       if (error instanceof Error && error.message === 'firestore-timeout') {
-        void recoverFirestoreNetwork();
         return;
       }
-      if (isOfflineOrUnavailableError(error)) {
+      if (isOfflineOrUnavailableError(error) || isFirestoreInternalAssertionError(error)) {
         return;
       }
       if (force) {
@@ -1542,16 +1451,7 @@ export function subscribeToCloudStore(
 
   const startListeners = async () => {
     try {
-      let existingStore;
-      try {
-        existingStore = await getDocFromServer(storeRef);
-      } catch (err) {
-        if (isOfflineOrUnavailableError(err)) {
-          existingStore = await getDoc(storeRef);
-        } else {
-          throw err;
-        }
-      }
+      const existingStore = await getDoc(storeRef);
       if (cancelled) return;
 
       let needsItemSeed = allowSeed && !existingStore.exists();
@@ -1564,13 +1464,10 @@ export function subscribeToCloudStore(
 
         const [initialItemsSnap, initialSubcatsSnap, initialOrdersSnap, initialLiveOrderSnap] =
           await Promise.all([
-            getDocsPreferServer(itemsQuery),
-            getDocsPreferServer(subcatsQuery),
-            getDocsPreferServer(ordersQuery),
-            getDocFromServer(liveOrderRef).catch((err) => {
-              if (isOfflineOrUnavailableError(err)) return getDoc(liveOrderRef);
-              return null;
-            }),
+            getDocs(itemsQuery),
+            getDocs(subcatsQuery),
+            getDocs(ordersQuery),
+            getDoc(liveOrderRef).catch(() => null),
           ]);
         if (cancelled) return;
 
@@ -1592,7 +1489,7 @@ export function subscribeToCloudStore(
                   collection(db, 'stores', uid, 'orders', orderMeta.id, 'lines'),
                   where('ownerId', '==', uid)
                 );
-                const lineSnap = await getDocsPreferServer(linesQ);
+                const lineSnap = await getDocs(linesQ);
                 if (!cancelled) {
                   orderLinesByOrderId.set(orderMeta.id, mapOrderLinesSnapshot(lineSnap));
                 }
@@ -1644,8 +1541,12 @@ export function subscribeToCloudStore(
         if (cancelled) return;
       }
     } catch (error) {
-      reportError(error, OperationType.GET, storePath);
-      return;
+      if (isOfflineOrUnavailableError(error) || isFirestoreInternalAssertionError(error)) {
+        console.warn('Initial cloud load hit a transient connection hiccup; attaching live listeners:', error);
+      } else {
+        reportError(error, OperationType.GET, storePath);
+        return;
+      }
     }
 
     let initialItemsFrameHandled = false;
@@ -1831,32 +1732,21 @@ export function subscribeToCloudStore(
       )
     );
 
-    // 5. Zero-stall real-time fallback: checks a single store metadata doc on focus,
-    // pageshow, visibility change, reconnect, and every 2s while visible so iOS Safari
-    // and mobile browsers always receive live orders even if WebChannel stalls.
-    let hiddenSinceMs: number | null = document.visibilityState === 'hidden' ? Date.now() : null;
+    // 5. Zero-stall real-time REST fallback: checks store metadata + liveOrder on focus,
+    // pageshow, visibility change, reconnect, and every 2s while visible without ever
+    // touching or toggling the Firestore SDK WatchStream transport.
     const handleVisibilityChange = () => {
-      if (document.visibilityState === 'hidden') {
-        hiddenSinceMs = Date.now();
-        return;
-      }
-      const wasHiddenMs = hiddenSinceMs !== null ? Date.now() - hiddenSinceMs : 0;
-      hiddenSinceMs = null;
-      if (wasHiddenMs >= 10_000) {
-        void recoverFirestoreNetwork().then(() => pullFromServer(false));
-      } else {
-        void enableNetwork(db).catch(() => {});
+      if (document.visibilityState === 'visible') {
         void pullFromServer(false);
       }
     };
     const handleForeground = () => {
       if (document.visibilityState === 'visible') {
-        void enableNetwork(db).catch(() => {});
         void pullFromServer(false);
       }
     };
     const handleOnline = () => {
-      void recoverFirestoreNetwork().then(() => pullFromServer(true));
+      void pullFromServer(true);
     };
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
