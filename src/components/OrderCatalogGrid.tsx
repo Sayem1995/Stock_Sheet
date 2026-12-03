@@ -4,6 +4,7 @@ import {
   Pencil,
   Plus,
   PlusCircle,
+  Search,
   ShoppingBag,
   Trash2,
   X,
@@ -133,9 +134,12 @@ export function OrderCatalogGrid({
   const [openCategory, setOpenCategory] = useState<string | null>(null);
   const [openSubcategoryKey, setOpenSubcategoryKey] = useState<string | null>(null);
   const [selectedSectionId, setSelectedSectionId] = useState<string>('ALL');
+  const [overlaySearchOpen, setOverlaySearchOpen] = useState(false);
+  const [overlaySearchQuery, setOverlaySearchQuery] = useState('');
   const prevDepartmentRef = useRef<string>(selectedDepartment);
   const prevBrandRef = useRef<string>(selectedBrand);
   const frontBodyRef = useRef<HTMLDivElement>(null);
+  const overlaySearchInputRef = useRef<HTMLInputElement>(null);
 
   // Sync open category & subcategory cleanly without auto-expanding the first subcategory by default
   useEffect(() => {
@@ -193,24 +197,38 @@ export function OrderCatalogGrid({
     });
   }, [categoryGroups, selectedDepartment, selectedBrand, isSearching]);
 
-  // Close the front product overlay cleanly on Escape
+  // Close the front product overlay cleanly on Escape (close card search first if open)
   useEffect(() => {
     if (!openSubcategoryKey) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        setOpenSubcategoryKey(null);
+        if (overlaySearchOpen) {
+          setOverlaySearchQuery('');
+          setOverlaySearchOpen(false);
+        } else {
+          setOpenSubcategoryKey(null);
+        }
       }
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [openSubcategoryKey]);
+  }, [openSubcategoryKey, overlaySearchOpen]);
 
-  // Always start scrolled at the top when opening a subcategory in the front
+  // Always start scrolled at the top and reset card search when opening/changing subcategory
   useEffect(() => {
+    setOverlaySearchOpen(false);
+    setOverlaySearchQuery('');
     if (openSubcategoryKey && frontBodyRef.current) {
       frontBodyRef.current.scrollTop = 0;
     }
   }, [openSubcategoryKey]);
+
+  // Auto-focus the search input when toggled open inside the card
+  useEffect(() => {
+    if (overlaySearchOpen) {
+      overlaySearchInputRef.current?.focus();
+    }
+  }, [overlaySearchOpen]);
 
   const activeSubcategoryGroup = useMemo<SubcategoryGroup | null>(() => {
     if (!openSubcategoryKey) return null;
@@ -479,6 +497,13 @@ export function OrderCatalogGrid({
   const renderFrontProductOverlay = () => {
     if (!activeSubcategoryGroup) return null;
     const theme = getDepartmentTheme(activeSubcategoryGroup.department);
+    const trimmedOverlaySearch = overlaySearchQuery.trim().toLowerCase();
+    const filteredOverlayItems = trimmedOverlaySearch
+      ? activeSubcategoryGroup.items.filter((item) => {
+          const haystack = `${item.flavor} ${item.fullName} ${item.notes ?? ''}`.toLowerCase();
+          return haystack.includes(trimmedOverlaySearch);
+        })
+      : activeSubcategoryGroup.items;
 
     return (
       <div
@@ -494,45 +519,105 @@ export function OrderCatalogGrid({
         >
           {/* Front-Layer Subcategory Header */}
           <div
-            className={`px-4 sm:px-5 py-3.5 border-b border-slate-200/75 flex items-center justify-between gap-3 shrink-0 ${theme.softBg}`}
+            className={`px-4 sm:px-5 py-3.5 border-b border-slate-200/75 flex flex-col gap-2.5 shrink-0 ${theme.softBg}`}
           >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span
-                className={`w-3 h-3 rounded-full shrink-0 ring-2 ring-white ${theme.swatchBg}`}
-                aria-hidden="true"
-              />
-              <div className="min-w-0">
-                <h2 className="text-base font-bold text-slate-950 truncate leading-tight">
-                  {activeSubcategoryGroup.brand}
-                </h2>
-                <p className={`text-[11px] font-semibold truncate ${theme.accentText}`}>
-                  {activeSubcategoryGroup.department}
-                </p>
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span
+                  className={`w-3 h-3 rounded-full shrink-0 ring-2 ring-white ${theme.swatchBg}`}
+                  aria-hidden="true"
+                />
+                <div className="min-w-0">
+                  <h2 className="text-base font-bold text-slate-950 truncate leading-tight">
+                    {activeSubcategoryGroup.brand}
+                  </h2>
+                  <p className={`text-[11px] font-semibold truncate ${theme.accentText}`}>
+                    {activeSubcategoryGroup.department}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (overlaySearchOpen) {
+                      setOverlaySearchQuery('');
+                      setOverlaySearchOpen(false);
+                    } else {
+                      setOverlaySearchOpen(true);
+                    }
+                  }}
+                  aria-label={`Search inside ${activeSubcategoryGroup.brand}`}
+                  aria-expanded={overlaySearchOpen}
+                  title={`Search ${activeSubcategoryGroup.brand}`}
+                  className={`w-9 h-9 inline-flex items-center justify-center rounded-xl border shadow-xs transition-colors ${
+                    overlaySearchOpen
+                      ? `${theme.solidBg} ${theme.solidText} border-transparent`
+                      : 'bg-white/85 hover:bg-white text-slate-700 hover:text-slate-950 border-white/85'
+                  }`}
+                >
+                  <Search className="w-4 h-4" aria-hidden="true" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    onQuickAddInGroup(activeSubcategoryGroup.department, activeSubcategoryGroup.brand)
+                  }
+                  className={`inline-flex items-center gap-1.5 px-3 min-h-[36px] text-xs font-semibold rounded-xl border border-white/85 bg-white/85 hover:bg-white ${theme.softText} shadow-xs transition-colors whitespace-nowrap`}
+                  aria-label={`Add item to ${activeSubcategoryGroup.brand}`}
+                >
+                  <PlusCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>Add Item</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setOpenSubcategoryKey(null)}
+                  aria-label={`Close ${activeSubcategoryGroup.brand} products`}
+                  className="w-9 h-9 inline-flex items-center justify-center rounded-xl bg-white/85 hover:bg-white text-slate-700 hover:text-slate-950 border border-white/85 shadow-xs transition-colors"
+                >
+                  <X className="w-4 h-4" aria-hidden="true" />
+                </button>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() =>
-                  onQuickAddInGroup(activeSubcategoryGroup.department, activeSubcategoryGroup.brand)
-                }
-                className={`inline-flex items-center gap-1.5 px-3 min-h-[36px] text-xs font-semibold rounded-xl border border-white/85 bg-white/85 hover:bg-white ${theme.softText} shadow-xs transition-colors whitespace-nowrap`}
-                aria-label={`Add item to ${activeSubcategoryGroup.brand}`}
-              >
-                <PlusCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>Add Item</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setOpenSubcategoryKey(null)}
-                aria-label={`Close ${activeSubcategoryGroup.brand} products`}
-                className="w-9 h-9 inline-flex items-center justify-center rounded-xl bg-white/85 hover:bg-white text-slate-700 hover:text-slate-950 border border-white/85 shadow-xs transition-colors"
-              >
-                <X className="w-4 h-4" aria-hidden="true" />
-              </button>
-            </div>
+            {overlaySearchOpen && (
+              <div className="relative">
+                <Search
+                  className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  ref={overlaySearchInputRef}
+                  type="text"
+                  value={overlaySearchQuery}
+                  onChange={(e) => {
+                    setOverlaySearchQuery(e.target.value);
+                    if (frontBodyRef.current) {
+                      frontBodyRef.current.scrollTop = 0;
+                    }
+                  }}
+                  placeholder={`Search in ${activeSubcategoryGroup.brand}...`}
+                  aria-label={`Filter items in ${activeSubcategoryGroup.brand}`}
+                  className={`w-full pl-9 pr-9 h-9 text-xs rounded-xl bg-white/95 border border-white text-slate-900 placeholder:text-slate-400 shadow-xs focus:outline-none focus:ring-2 ${theme.focusRing}`}
+                />
+                {overlaySearchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOverlaySearchQuery('');
+                      overlaySearchInputRef.current?.focus();
+                    }}
+                    aria-label="Clear search"
+                    className="w-7 h-7 inline-flex items-center justify-center text-slate-400 hover:text-slate-700 rounded-lg absolute right-1 top-1/2 -translate-y-1/2"
+                  >
+                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Front-Layer Scrollable Product Cards Grid */}
@@ -562,9 +647,28 @@ export function OrderCatalogGrid({
                   <span>Add First Item</span>
                 </button>
               </div>
+            ) : filteredOverlayItems.length === 0 ? (
+              <div className="py-12 px-4 text-center">
+                <p className="text-sm font-bold text-slate-900">
+                  No matching items for "{overlaySearchQuery.trim()}"
+                </p>
+                <p className="mt-1 text-xs text-slate-600 max-w-xs mx-auto">
+                  Try another keyword or clear the search to see all items in {activeSubcategoryGroup.brand}.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOverlaySearchQuery('');
+                    overlaySearchInputRef.current?.focus();
+                  }}
+                  className="mt-4 inline-flex items-center px-4 min-h-[38px] text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl shadow-xs transition-colors"
+                >
+                  Clear Search
+                </button>
+              </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                {activeSubcategoryGroup.items.map((item) => renderProductCard(item, theme, true))}
+                {filteredOverlayItems.map((item) => renderProductCard(item, theme, true))}
               </div>
             )}
           </div>
