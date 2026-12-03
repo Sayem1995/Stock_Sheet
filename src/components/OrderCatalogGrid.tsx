@@ -497,7 +497,10 @@ export function OrderCatalogGrid({
   const renderFrontProductOverlay = () => {
     if (!activeSubcategoryGroup) return null;
     const theme = getDepartmentTheme(activeSubcategoryGroup.department);
-    const trimmedOverlaySearch = overlaySearchQuery.trim().toLowerCase();
+    const isBodyOilsTab =
+      activeSubcategoryGroup.department.toLowerCase().includes('body oil') ||
+      activeSubcategoryGroup.brand.toLowerCase().includes('body oil');
+    const trimmedOverlaySearch = isBodyOilsTab ? overlaySearchQuery.trim().toLowerCase() : '';
     const filteredOverlayItems = trimmedOverlaySearch
       ? activeSubcategoryGroup.items.filter((item) => {
           const haystack = `${item.flavor} ${item.fullName} ${item.notes ?? ''}`.toLowerCase();
@@ -521,7 +524,7 @@ export function OrderCatalogGrid({
           <div
             className={`px-4 sm:px-5 py-3.5 border-b border-slate-200/75 flex flex-col gap-2.5 shrink-0 ${theme.softBg}`}
           >
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center justify-between gap-2 sm:gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
                 <span
                   className={`w-3 h-3 rounded-full shrink-0 ring-2 ring-white ${theme.swatchBg}`}
@@ -537,28 +540,30 @@ export function OrderCatalogGrid({
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (overlaySearchOpen) {
-                      setOverlaySearchQuery('');
-                      setOverlaySearchOpen(false);
-                    } else {
-                      setOverlaySearchOpen(true);
-                    }
-                  }}
-                  aria-label={`Search inside ${activeSubcategoryGroup.brand}`}
-                  aria-expanded={overlaySearchOpen}
-                  title={`Search ${activeSubcategoryGroup.brand}`}
-                  className={`w-9 h-9 inline-flex items-center justify-center rounded-xl border shadow-xs transition-colors ${
-                    overlaySearchOpen
-                      ? `${theme.solidBg} ${theme.solidText} border-transparent`
-                      : 'bg-white/85 hover:bg-white text-slate-700 hover:text-slate-950 border-white/85'
-                  }`}
-                >
-                  <Search className="w-4 h-4" aria-hidden="true" />
-                </button>
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                {isBodyOilsTab && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (overlaySearchOpen) {
+                        setOverlaySearchQuery('');
+                        setOverlaySearchOpen(false);
+                      } else {
+                        setOverlaySearchOpen(true);
+                      }
+                    }}
+                    aria-label={`Search inside ${activeSubcategoryGroup.brand}`}
+                    aria-expanded={overlaySearchOpen}
+                    title={`Search ${activeSubcategoryGroup.brand}`}
+                    className={`w-9 h-9 inline-flex items-center justify-center rounded-xl border shadow-xs transition-colors ${
+                      overlaySearchOpen
+                        ? `${theme.solidBg} ${theme.solidText} border-transparent`
+                        : 'bg-white/85 hover:bg-white text-slate-700 hover:text-slate-950 border-white/85'
+                    }`}
+                  >
+                    <Search className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -583,7 +588,7 @@ export function OrderCatalogGrid({
               </div>
             </div>
 
-            {overlaySearchOpen && (
+            {isBodyOilsTab && overlaySearchOpen && (
               <div className="relative">
                 <Search
                   className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
