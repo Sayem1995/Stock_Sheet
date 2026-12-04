@@ -1078,7 +1078,7 @@ export default function App() {
                             : `Search inside ${selectedDepartment}...`
                         }
                         aria-label="Search items to order"
-                        className="w-full pl-10 pr-9 min-h-[42px] sm:min-h-[38px] text-sm ios-glass-input rounded-2xl text-slate-900 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        className="w-full pl-10 pr-9 min-h-[44px] sm:min-h-[38px] text-base sm:text-sm ios-glass-input rounded-2xl text-slate-900 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                       />
                       {searchQuery && (
                         <button

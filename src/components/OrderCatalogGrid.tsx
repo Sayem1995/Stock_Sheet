@@ -514,11 +514,11 @@ export function OrderCatalogGrid({
         aria-modal="true"
         aria-label={`${activeSubcategoryGroup.brand} products`}
         onClick={() => setOpenSubcategoryKey(null)}
-        className="fixed inset-0 z-[45] flex items-end sm:items-center justify-center sm:p-6 bg-slate-900/30 backdrop-blur-[3px]"
+        className="fixed inset-0 z-[45] flex items-start sm:items-center justify-center pt-[max(0.75rem,env(safe-area-inset-top))] px-2.5 pb-3 sm:p-6 bg-slate-900/30 backdrop-blur-[3px]"
       >
         <div
           onClick={(e) => e.stopPropagation()}
-          className="glass-sheet-enter w-full sm:max-w-4xl max-h-[85vh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-white/95 backdrop-blur-2xl border border-white ring-1 ring-slate-200/80 shadow-[0_28px_70px_-14px_rgba(15,23,42,0.28)] overflow-hidden"
+          className="glass-sheet-enter w-full sm:max-w-4xl max-h-[calc(100dvh-1.5rem)] sm:max-h-[85dvh] min-h-[58dvh] sm:min-h-[460px] flex flex-col rounded-3xl bg-white/95 backdrop-blur-2xl border border-white ring-1 ring-slate-200/80 shadow-[0_28px_70px_-14px_rgba(15,23,42,0.28)] overflow-hidden"
         >
           {/* Front-Layer Subcategory Header */}
           <div
@@ -596,7 +596,8 @@ export function OrderCatalogGrid({
                 />
                 <input
                   ref={overlaySearchInputRef}
-                  type="text"
+                  type="search"
+                  enterKeyHint="search"
                   value={overlaySearchQuery}
                   onChange={(e) => {
                     setOverlaySearchQuery(e.target.value);
@@ -606,19 +607,20 @@ export function OrderCatalogGrid({
                   }}
                   placeholder={`Search in ${activeSubcategoryGroup.brand}...`}
                   aria-label={`Filter items in ${activeSubcategoryGroup.brand}`}
-                  className={`w-full pl-9 pr-9 h-9 text-xs rounded-xl bg-white/95 border border-white text-slate-900 placeholder:text-slate-400 shadow-xs focus:outline-none focus:ring-2 ${theme.focusRing}`}
+                  className={`w-full pl-9 pr-9 h-11 sm:h-9 text-base sm:text-xs rounded-xl bg-white/95 border border-white text-slate-900 placeholder:text-slate-400 shadow-xs focus:outline-none focus:ring-2 ${theme.focusRing}`}
                 />
                 {overlaySearchQuery && (
                   <button
                     type="button"
+                    data-glass="plain"
                     onClick={() => {
                       setOverlaySearchQuery('');
                       overlaySearchInputRef.current?.focus();
                     }}
                     aria-label="Clear search"
-                    className="w-7 h-7 inline-flex items-center justify-center text-slate-400 hover:text-slate-700 rounded-lg absolute right-1 top-1/2 -translate-y-1/2"
+                    className="w-8 h-8 inline-flex items-center justify-center text-slate-400 hover:text-slate-700 rounded-lg absolute right-1 top-1/2 -translate-y-1/2"
                   >
-                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                    <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" aria-hidden="true" />
                   </button>
                 )}
               </div>

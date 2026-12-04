@@ -561,7 +561,7 @@ export function VoiceAssistantModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-slate-900/35 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center pt-[max(0.75rem,env(safe-area-inset-top))] px-2.5 pb-3 sm:p-4 bg-slate-900/35 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-labelledby="voice-assistant-title"
@@ -569,7 +569,7 @@ export function VoiceAssistantModal({
         if (e.target === e.currentTarget) handleClose();
       }}
     >
-      <div className="glass-sheet-enter ios-glass-modal rounded-t-3xl sm:rounded-3xl w-full max-w-xl overflow-hidden flex flex-col max-h-[90vh]">
+      <div className="glass-sheet-enter ios-glass-modal rounded-3xl w-full max-w-xl overflow-hidden flex flex-col max-h-[calc(100dvh-1.5rem)] sm:max-h-[90dvh]">
         {/* Header */}
         <div className="px-5 py-4 border-b border-white/70 flex items-center justify-between gap-3 shrink-0 bg-gradient-to-r from-indigo-50/75 via-fuchsia-50/60 to-sky-50/75">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -613,7 +613,8 @@ export function VoiceAssistantModal({
                 />
                 <input
                   ref={searchInputRef}
-                  type="text"
+                  type="search"
+                  enterKeyHint="search"
                   value={transcript}
                   onChange={(e) => {
                     const nextVal = e.target.value;
@@ -622,7 +623,7 @@ export function VoiceAssistantModal({
                   }}
                   placeholder="Search products, flavors, brands, or say Add 3 Cali..."
                   aria-label="Search products or enter voice command"
-                  className="w-full pl-9 pr-9 min-h-[44px] text-xs sm:text-sm rounded-2xl ios-glass-input text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  className="w-full pl-9 pr-9 min-h-[44px] text-base sm:text-sm rounded-2xl ios-glass-input text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
                 {transcript && (
                   <button
