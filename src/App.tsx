@@ -1,5 +1,6 @@
 import { Cloud, Download, FileSpreadsheet, Search, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { BrandLogo } from './components/BrandLogo';
 import { CatalogFilterDropdowns } from './components/CatalogFilterDropdowns';
 import { ConfirmModal } from './components/ConfirmModal';
 import { FloatingOrderSummary } from './components/FloatingOrderSummary';
@@ -918,12 +919,13 @@ export default function App() {
       <div className="min-h-screen relative text-slate-900 isolate flex items-center justify-center p-6">
         <div className="liquid-glass-backdrop -z-10" aria-hidden="true" />
         <div className="w-full max-w-sm ios-glass-panel border rounded-3xl p-8 text-center shadow-xl space-y-4">
-          <div className="w-12 h-12 mx-auto rounded-2xl bg-indigo-600 text-white font-bold text-xl flex items-center justify-center shadow-md">
-            S
+          <div className="flex justify-center">
+            <BrandLogo size="md" />
           </div>
           <div className="space-y-1">
-            <h1 className="text-lg font-bold text-slate-900" style={{ fontFamily: 'var(--font-display)' }}>
-              StockSheet
+            <h1 className="text-lg font-bold tracking-[-0.02em] text-slate-900" style={{ fontFamily: 'var(--font-display)' }}>
+              <span>Stock</span>
+              <span className="text-indigo-600">Sheet</span>
             </h1>
             <p className="text-sm text-slate-600">
               {!authReady
@@ -943,12 +945,13 @@ export default function App() {
       <div className="min-h-screen relative text-slate-900 isolate flex items-center justify-center p-6">
         <div className="liquid-glass-backdrop -z-10" aria-hidden="true" />
         <div className="glass-sheet-enter w-full max-w-md ios-glass-panel border rounded-3xl p-7 sm:p-8 shadow-xl space-y-6 text-center">
-          <div className="w-14 h-14 mx-auto rounded-2xl bg-indigo-600 text-white font-bold text-2xl flex items-center justify-center shadow-md">
-            S
+          <div className="flex justify-center">
+            <BrandLogo size="lg" />
           </div>
           <div className="space-y-2">
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900" style={{ fontFamily: 'var(--font-display)' }}>
-              Sign in to StockSheet
+            <h1 className="text-2xl font-bold tracking-[-0.025em] text-slate-900" style={{ fontFamily: 'var(--font-display)' }}>
+              Sign in to <span>Stock</span>
+              <span className="text-indigo-600">Sheet</span>
             </h1>
             <p className="text-sm text-slate-600 leading-relaxed">
               Sign in with your own Google account. Store owners can add team members by email inside Store Team so everyone shares the same live order list without sharing passwords.

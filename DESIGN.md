@@ -83,3 +83,9 @@ tokens:
 - Preserve high-contrast `:focus-visible` focus rings across all interactive buttons, links, tabs, and inputs.
 - Pair every semantic color indicator with explicit text or icons (never convey meaning by hue alone).
 - Maintain clean landmarks (`<header>`, `<aside>`, `<main>`, `<nav>`) and `aria-label` / `aria-expanded` / `aria-modal` attributes on every dialog and disclosure control.
+
+## 6. Brand Mark & Wordmark (`BrandLogo` & `/favicon.svg`)
+
+- **Emblem**: Luminous Atmospheric Glass squircle (`#4f46e5` → `#3b82f6` → `#0ea5e9` with top specular sheen) housing two layered translucent inventory sheets, precision ledger bars, and an emerald (`#059669`) order-ready check seal.
+- **Wordmark**: `Plus Jakarta Sans` Bold (`tracking-[-0.025em]`) with `Stock` in `#0f172a` (`ink_primary`) and `Sheet` in `#4f46e5` (`accent_primary`), rendered cleanly without subtitle badges or pill frames.
+

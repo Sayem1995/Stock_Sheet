@@ -17,6 +17,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AppView } from '../types/inventory';
 import { getDepartmentTheme } from '../utils/departmentTheme';
 import { groupSubcategoriesBySection } from '../utils/subcategorySections';
+import { BrandLogo } from './BrandLogo';
 
 interface SidebarProps {
   activeView: AppView;
@@ -375,16 +376,10 @@ export function Sidebar({
               e.preventDefault();
               handleAllCategoriesClick();
             }}
-            className="inline-flex items-center gap-2.5 text-base font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
-            style={{ fontFamily: 'var(--font-display)' }}
+            aria-label="StockSheet — View all categories"
+            className="inline-flex items-center whitespace-nowrap shrink-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
           >
-            <span
-              className="w-7 h-7 rounded-xl bg-gradient-to-br from-indigo-500 via-fuchsia-500 to-amber-400 text-white text-xs font-extrabold flex items-center justify-center shadow-sm ring-1 ring-white/60 shrink-0"
-              aria-hidden="true"
-            >
-              S
-            </span>
-            <span>StockSheet</span>
+            <BrandLogo size="sm" showWordmark />
           </a>
           <button
             type="button"
