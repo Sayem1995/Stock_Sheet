@@ -15,14 +15,14 @@ export function MobileBottomNav({
   return (
     <nav
       aria-label="Mobile navigation"
-      className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-[62px] ios-glass-bar border-t grid grid-cols-3 gap-1.5 px-2 py-1.5"
+      className="lg:hidden fixed bottom-0 left-0 right-0 z-40 min-h-[62px] pb-[env(safe-area-inset-bottom)] ios-glass-bar border-t grid grid-cols-3 gap-1.5 px-2 pt-1.5"
     >
       <button
         type="button"
         data-glass={activeView === 'inventory' ? undefined : 'plain'}
         onClick={() => onSelectView('inventory')}
         aria-current={activeView === 'inventory' ? 'page' : undefined}
-        className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold rounded-2xl transition-all ${
+        className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold rounded-2xl transition-all ${
           activeView === 'inventory'
             ? 'bg-white/75 text-indigo-600'
             : 'text-slate-600 hover:text-slate-900'

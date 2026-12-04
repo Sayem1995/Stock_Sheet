@@ -942,7 +942,7 @@ export default function App() {
     return (
       <div className="min-h-screen relative text-slate-900 isolate flex items-center justify-center p-6">
         <div className="liquid-glass-backdrop -z-10" aria-hidden="true" />
-        <div className="w-full max-w-md ios-glass-panel border rounded-3xl p-7 sm:p-8 shadow-xl space-y-6 text-center">
+        <div className="glass-sheet-enter w-full max-w-md ios-glass-panel border rounded-3xl p-7 sm:p-8 shadow-xl space-y-6 text-center">
           <div className="w-14 h-14 mx-auto rounded-2xl bg-indigo-600 text-white font-bold text-2xl flex items-center justify-center shadow-md">
             S
           </div>
@@ -987,7 +987,13 @@ export default function App() {
 
   return (
     <div id="top" className="min-h-screen relative text-slate-900 isolate">
-      {/* Fixed Soft Pastel Ambient Backdrop for iPhone Liquid Glass Refraction */}
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[60] focus:px-4 focus:py-2 focus:rounded-xl focus:bg-indigo-600 focus:text-white focus:text-xs focus:font-semibold focus:shadow-lg"
+      >
+        Skip to main content
+      </a>
+      {/* Fixed Soft Daylight Atmospheric Glass Backdrop */}
       <div className="liquid-glass-backdrop -z-10" aria-hidden="true" />
 
       <div className="min-h-screen flex">
@@ -1051,7 +1057,7 @@ export default function App() {
             }}
           />
 
-          <main className="flex-1 min-w-0 flex">
+          <main id="main-content" className="flex-1 min-w-0 flex">
             {activeView === 'inventory' && (
               <>
                 <div className="flex-1 min-w-0 p-3.5 sm:p-5 pb-24 lg:pb-20 space-y-4">

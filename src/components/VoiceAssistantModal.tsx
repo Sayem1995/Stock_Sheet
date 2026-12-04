@@ -569,7 +569,7 @@ export function VoiceAssistantModal({
         if (e.target === e.currentTarget) handleClose();
       }}
     >
-      <div className="ios-glass-modal rounded-t-3xl sm:rounded-3xl w-full max-w-xl overflow-hidden flex flex-col max-h-[90vh]">
+      <div className="glass-sheet-enter ios-glass-modal rounded-t-3xl sm:rounded-3xl w-full max-w-xl overflow-hidden flex flex-col max-h-[90vh]">
         {/* Header */}
         <div className="px-5 py-4 border-b border-white/70 flex items-center justify-between gap-3 shrink-0 bg-gradient-to-r from-indigo-50/75 via-fuchsia-50/60 to-sky-50/75">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -596,7 +596,7 @@ export function VoiceAssistantModal({
         </div>
 
         {/* Body */}
-        <div className="p-5 space-y-4 overflow-y-auto flex-1">
+        <div className="p-5 space-y-4 overflow-y-auto overscroll-contain flex-1">
           {/* Direct Regular Search + Voice Command Bar */}
           <form
             onSubmit={(e) => {

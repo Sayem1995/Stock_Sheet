@@ -518,7 +518,7 @@ export function OrderCatalogGrid({
       >
         <div
           onClick={(e) => e.stopPropagation()}
-          className="w-full sm:max-w-4xl max-h-[85vh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-white/96 backdrop-blur-2xl border border-white ring-1 ring-slate-200/80 shadow-[0_28px_70px_-14px_rgba(15,23,42,0.34)] overflow-hidden"
+          className="glass-sheet-enter w-full sm:max-w-4xl max-h-[85vh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-white/95 backdrop-blur-2xl border border-white ring-1 ring-slate-200/80 shadow-[0_28px_70px_-14px_rgba(15,23,42,0.28)] overflow-hidden"
         >
           {/* Front-Layer Subcategory Header */}
           <div
@@ -626,7 +626,10 @@ export function OrderCatalogGrid({
           </div>
 
           {/* Front-Layer Scrollable Product Cards Grid */}
-          <div ref={frontBodyRef} className="flex-1 overflow-y-auto p-4 sm:p-5 bg-slate-50/60">
+          <div
+            ref={frontBodyRef}
+            className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5 bg-slate-50/60"
+          >
             {activeSubcategoryGroup.items.length === 0 ? (
               <div className="py-12 px-4 text-center">
                 <div className="w-11 h-11 rounded-2xl bg-indigo-100/80 text-indigo-600 flex items-center justify-center mx-auto mb-3 ring-1 ring-white/80">
