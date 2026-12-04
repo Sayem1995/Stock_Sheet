@@ -10,6 +10,53 @@ export const DEFAULT_DEPARTMENTS = [
   'OTHER / GENERAL',
 ] as const;
 
+export const PHONE_SCREEN_DEPARTMENT = 'PHONE, SPEAKERS, ACCESSORIES';
+export const PHONE_SCREEN_SUBCATEGORY = 'PHONE SCREEN';
+
+export const IPHONE_SCREEN_REPLACEMENT_MODELS: readonly string[] = [
+  'iPhone 8 Screen Replacement',
+  'iPhone 8 Plus Screen Replacement',
+  'iPhone X Screen Replacement',
+  'iPhone XR Screen Replacement',
+  'iPhone XS Screen Replacement',
+  'iPhone XS Max Screen Replacement',
+  'iPhone SE (2nd Gen) Screen Replacement',
+  'iPhone 11 Screen Replacement',
+  'iPhone 11 Pro Screen Replacement',
+  'iPhone 11 Pro Max Screen Replacement',
+  'iPhone 12 mini Screen Replacement',
+  'iPhone 12 Screen Replacement',
+  'iPhone 12 Pro Screen Replacement',
+  'iPhone 12 Pro Max Screen Replacement',
+  'iPhone SE (3rd Gen) Screen Replacement',
+  'iPhone 13 mini Screen Replacement',
+  'iPhone 13 Screen Replacement',
+  'iPhone 13 Pro Screen Replacement',
+  'iPhone 13 Pro Max Screen Replacement',
+  'iPhone 14 Screen Replacement',
+  'iPhone 14 Plus Screen Replacement',
+  'iPhone 14 Pro Screen Replacement',
+  'iPhone 14 Pro Max Screen Replacement',
+  'iPhone 15 Screen Replacement',
+  'iPhone 15 Plus Screen Replacement',
+  'iPhone 15 Pro Screen Replacement',
+  'iPhone 15 Pro Max Screen Replacement',
+  'iPhone 16 Screen Replacement',
+  'iPhone 16 Plus Screen Replacement',
+  'iPhone 16 Pro Screen Replacement',
+  'iPhone 16 Pro Max Screen Replacement',
+  'iPhone 16e Screen Replacement',
+  'iPhone 17 Screen Replacement',
+  'iPhone 17 Air Screen Replacement',
+  'iPhone 17 Pro Screen Replacement',
+  'iPhone 17 Pro Max Screen Replacement',
+  'iPhone 17e Screen Replacement',
+  'iPhone 18 Screen Replacement',
+  'iPhone 18 Air Screen Replacement',
+  'iPhone 18 Pro Screen Replacement',
+  'iPhone 18 Pro Max Screen Replacement',
+] as const;
+
 export interface DepartmentSeedEntry {
   department: string;
   csv: string;
@@ -434,7 +481,10 @@ Mounts & Cases,,,
 Magnetic Air Vent Phone Mount,,,
 Dashboard Suction Phone Holder,,,
 Tempered Glass Screen Protector iPhone,,,
-Clear MagSafe Case iPhone,,,`,
+Clear MagSafe Case iPhone,,,
+,,,
+PHONE SCREEN,,,
+${IPHONE_SCREEN_REPLACEMENT_MODELS.map((model) => `${model},,,`).join('\n')}`,
   },
   {
     department: 'THC PRODUCTS',

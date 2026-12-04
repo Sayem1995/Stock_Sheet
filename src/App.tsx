@@ -28,7 +28,13 @@ import type {
   ParsedSheetResult,
 } from './types/inventory';
 import {
+  IPHONE_SCREEN_REPLACEMENT_MODELS,
+  PHONE_SCREEN_DEPARTMENT,
+  PHONE_SCREEN_SUBCATEGORY,
+} from './data/departmentsSeed';
+import {
   cloudAddDepartment,
+  cloudAddItemsToSubcategory,
   cloudAddSubcategory,
   cloudBatchUpdateOrderQtys,
   cloudCompleteOrder,
@@ -76,6 +82,21 @@ type PendingConfirm =
   | { type: 'complete_order'; departmentScope: string }
   | { type: 'clear_orders'; departmentScope: string }
   | { type: 'reset_seed' };
+
+const PHONE_SCREEN_ORDER_MAP = new Map<string, number>(
+  IPHONE_SCREEN_REPLACEMENT_MODELS.map((model, idx) => [model.toLowerCase(), idx])
+);
+
+function compareSubcategoryItemFlavors(brand: string, aFlavor: string, bFlavor: string): number {
+  if (brand.trim().toLowerCase() === PHONE_SCREEN_SUBCATEGORY.toLowerCase()) {
+    const aIdx = PHONE_SCREEN_ORDER_MAP.get(aFlavor.trim().toLowerCase());
+    const bIdx = PHONE_SCREEN_ORDER_MAP.get(bFlavor.trim().toLowerCase());
+    if (aIdx !== undefined && bIdx !== undefined) return aIdx - bIdx;
+    if (aIdx !== undefined) return -1;
+    if (bIdx !== undefined) return 1;
+  }
+  return aFlavor.localeCompare(bFlavor, undefined, { numeric: true, sensitivity: 'base' });
+}
 
 export default function App() {
   const { user, authReady, signingIn, authError, signInWithGoogle, signOutUser, clearAuthError } =
@@ -282,6 +303,109 @@ export default function App() {
     }
   }, [state.departments, selectedDepartment]);
 
+  // One-time safe additive sync: if the owner's live store has 0 items in PHONE SCREEN,
+  // populate iPhone 8 through iPhone 18 Pro Max screen replacement models without touching any existing data.
+  const phoneScreenSeedAttemptedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!cloudSynced || !isStoreOwner || !activeStoreId) return;
+    if (phoneScreenSeedAttemptedRef.current === activeStoreId) return;
+
+    const storageKey = `stocksheet_phone_screen_seed_v1_${activeStoreId}`;
+    try {
+      if (window.localStorage.getItem(storageKey) === 'done') {
+        phoneScreenSeedAttemptedRef.current = activeStoreId;
+        return;
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+
+    const currentState = stateRef.current;
+
+    // Resolve the user's exact PHONE SCREEN department & subcategory casing if already created
+    let targetDept: string =
+      currentState.departments.find(
+        (d) => d.trim().toLowerCase() === PHONE_SCREEN_DEPARTMENT.toLowerCase()
+      ) ?? PHONE_SCREEN_DEPARTMENT;
+    let targetSubcat: string = PHONE_SCREEN_SUBCATEGORY;
+
+    for (const [dept, subcats] of Object.entries(currentState.customSubcategories)) {
+      const match = subcats.find(
+        (s) => s.trim().toLowerCase() === PHONE_SCREEN_SUBCATEGORY.toLowerCase()
+      );
+      if (match) {
+        targetDept = dept;
+        targetSubcat = match;
+        break;
+      }
+    }
+
+    const existingPhoneScreenItems = currentState.items.filter(
+      (item) => item.brand.trim().toLowerCase() === targetSubcat.trim().toLowerCase()
+    );
+
+    phoneScreenSeedAttemptedRef.current = activeStoreId;
+
+    if (existingPhoneScreenItems.length > 0) {
+      try {
+        window.localStorage.setItem(storageKey, 'done');
+      } catch {
+        // Ignore storage errors
+      }
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const existingIds = new Set(currentState.items.map((item) => sanitizeDocId(item.id, 'sku')));
+    const newItems: InventoryItem[] = [];
+
+    for (const modelName of IPHONE_SCREEN_REPLACEMENT_MODELS) {
+      const id = sanitizeDocId(`sku-phone-screen-${modelName.toLowerCase()}`, 'sku');
+      if (existingIds.has(id)) continue;
+      existingIds.add(id);
+      newItems.push({
+        id,
+        department: targetDept,
+        brand: targetSubcat,
+        fullName: modelName,
+        flavor: modelName,
+        onHand: 0,
+        parLevel: 0,
+        orderQty: 0,
+        notes: 'Screen replacement',
+        updatedAt: now,
+      });
+    }
+
+    if (newItems.length === 0) return;
+
+    setState((prev) => {
+      const prevIds = new Set(prev.items.map((i) => sanitizeDocId(i.id, 'sku')));
+      const dedupedNew = newItems.filter((i) => !prevIds.has(sanitizeDocId(i.id, 'sku')));
+      if (dedupedNew.length === 0) return prev;
+      return {
+        ...prev,
+        departments: prev.departments.includes(targetDept)
+          ? prev.departments
+          : [...prev.departments, targetDept],
+        brands: prev.brands.includes(targetSubcat)
+          ? prev.brands
+          : [...prev.brands, targetSubcat],
+        items: [...prev.items, ...dedupedNew],
+      };
+    });
+
+    runCloudMutation(async () => {
+      await cloudAddItemsToSubcategory(activeStoreId, targetDept, targetSubcat, newItems);
+      try {
+        window.localStorage.setItem(storageKey, 'done');
+      } catch {
+        // Ignore storage errors
+      }
+    });
+    setToastMessage(`Added ${newItems.length} iPhone screen replacement models to ${targetSubcat}`);
+  }, [cloudSynced, isStoreOwner, activeStoreId]);
+
   const showToast = (msg: string) => {
     setToastMessage(msg);
   };
@@ -330,7 +454,7 @@ export default function App() {
       if (deptDiff !== 0) return deptDiff;
       const brandDiff = (brandOrder.get(a.brand) ?? 9999) - (brandOrder.get(b.brand) ?? 9999);
       if (brandDiff !== 0) return brandDiff;
-      return a.flavor.localeCompare(b.flavor);
+      return compareSubcategoryItemFlavors(a.brand, a.flavor, b.flavor);
     });
   }, [
     state.items,
@@ -351,7 +475,7 @@ export default function App() {
           if (deptDiff !== 0) return deptDiff;
           const brandDiff = a.brand.localeCompare(b.brand);
           if (brandDiff !== 0) return brandDiff;
-          return a.flavor.localeCompare(b.flavor);
+          return compareSubcategoryItemFlavors(a.brand, a.flavor, b.flavor);
         }),
     [state.items]
   );

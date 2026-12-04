@@ -2402,3 +2402,63 @@ export async function cloudReplaceOrMergeCatalog(
   await replaceLiveOrderQuantities(uid, buildQuantitiesMapFromItems(nextState.items));
   await touchStoreUpdatedAt(uid);
 }
+
+/**
+ * Strictly additive helper that seeds new items into a subcategory in rule-safe
+ * 8-doc batches without touching or overwriting any existing items, orders, or history.
+ */
+export async function cloudAddItemsToSubcategory(
+  uid: string,
+  department: string,
+  subcategory: string,
+  newItems: InventoryItem[]
+): Promise<void> {
+  if (newItems.length === 0) return;
+
+  const cleanDept = clampNonEmptyString(department, 120, 'OTHER / GENERAL');
+  const cleanBrand = clampNonEmptyString(subcategory, 120, 'General');
+  const storeRef = doc(db, 'stores', uid);
+
+  addInFlightDept(uid, cleanDept);
+  addInFlightBrand(uid, cleanBrand);
+
+  const trackedIds: string[] = [];
+  const ops: BatchOp[] = [];
+  const seenIds = new Set<string>();
+
+  for (const item of newItems) {
+    const safeId = sanitizeDocId(item.id, 'sku');
+    if (seenIds.has(safeId)) continue;
+    seenIds.add(safeId);
+    trackedIds.push(safeId);
+    addInFlightItem(uid, safeId, item);
+    const ref = doc(db, 'stores', uid, 'items', safeId);
+    ops.push((batch) => {
+      batch.set(ref, buildItemCreatePayload(uid, item));
+    });
+  }
+
+  try {
+    await waitForPendingSeed(uid);
+    await commitChunkedOps(ops, `stores/${uid}`, MAX_ITEM_BATCH_OPS);
+
+    try {
+      await runWriteWithSocketRecovery(() =>
+        updateDoc(storeRef, {
+          departments: arrayUnion(cleanDept),
+          brands: arrayUnion(cleanBrand),
+          updatedAt: serverTimestamp(),
+        })
+      );
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `stores/${uid}`);
+    }
+  } finally {
+    removeInFlightDept(uid, cleanDept);
+    removeInFlightBrand(uid, cleanBrand);
+    for (const safeId of trackedIds) {
+      removeInFlightItem(uid, safeId);
+    }
+  }
+}
+
