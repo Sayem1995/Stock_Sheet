@@ -1,7 +1,13 @@
+import {
+  buildHookahDepartmentCsv,
+  HOOKAH_FLAVOR_DEFAULT_DEPARTMENT,
+} from './hookahFlavorSeed';
+
 export const DEFAULT_DEPARTMENTS = [
   'VAPES',
   'WRAPS, BLUNTS & PAPERS',
   'CIGARETTES',
+  'HOOKAH FLAVOR',
   'SMOKING ACCESSORIES',
   'SODA & CANDIES',
   'PHONE, SPEAKERS, ACCESSORIES',
@@ -562,5 +568,9 @@ Wild Berry Incense Sticks Assorted,,,
 Satya Nag Champa 15g Box,,,
 Ozium Air Sanitizer Spray Original,,,
 Smoke Odor Exterminator Candle,,,`,
+  },
+  {
+    department: HOOKAH_FLAVOR_DEFAULT_DEPARTMENT,
+    csv: buildHookahDepartmentCsv(),
   },
 ];

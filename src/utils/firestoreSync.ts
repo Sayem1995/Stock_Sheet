@@ -2462,3 +2462,103 @@ export async function cloudAddItemsToSubcategory(
   }
 }
 
+/**
+ * Strictly additive helper that registers multiple subcategories and seeds their
+ * items in rule-safe 8-doc batches without touching any existing items, orders, or history.
+ */
+export async function cloudAddSubcategoriesAndItems(
+  uid: string,
+  department: string,
+  subcategories: string[],
+  newItems: InventoryItem[]
+): Promise<void> {
+  const cleanDept = clampNonEmptyString(department, 120, 'OTHER / GENERAL');
+  const cleanSubcategories = Array.from(
+    new Set(
+      subcategories
+        .map((sub) => clampNonEmptyString(sub, 120, ''))
+        .filter((sub) => sub.length > 0)
+    )
+  );
+  if (cleanSubcategories.length === 0 && newItems.length === 0) return;
+
+  const storeRef = doc(db, 'stores', uid);
+
+  addInFlightDept(uid, cleanDept);
+  for (const sub of cleanSubcategories) {
+    addInFlightBrand(uid, sub);
+    addInFlightSubcat(uid, cleanDept, sub);
+  }
+
+  const trackedIds: string[] = [];
+  const ops: BatchOp[] = [];
+  const seenIds = new Set<string>();
+
+  try {
+    await waitForPendingSeed(uid);
+
+    // Ensure custom subcategory docs exist without overwriting existing createdAt timestamps
+    for (const sub of cleanSubcategories) {
+      const subId = makeSubcategoryDocId(cleanDept, sub);
+      const subRef = doc(db, 'stores', uid, 'subcategories', subId);
+      let existsAlready = false;
+      try {
+        const snap = await getDoc(subRef);
+        existsAlready = snap.exists();
+      } catch {
+        existsAlready = false;
+      }
+
+      if (!existsAlready) {
+        ops.push((batch) => {
+          batch.set(subRef, {
+            ownerId: uid,
+            department: cleanDept,
+            name: sub,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        });
+      }
+    }
+
+    for (const item of newItems) {
+      const safeId = sanitizeDocId(item.id, 'sku');
+      if (seenIds.has(safeId)) continue;
+      seenIds.add(safeId);
+      trackedIds.push(safeId);
+      addInFlightItem(uid, safeId, item);
+      const ref = doc(db, 'stores', uid, 'items', safeId);
+      ops.push((batch) => {
+        batch.set(ref, buildItemCreatePayload(uid, item));
+      });
+    }
+
+    if (ops.length > 0) {
+      await commitChunkedOps(ops, `stores/${uid}`, MAX_ITEM_BATCH_OPS);
+    }
+
+    try {
+      await runWriteWithSocketRecovery(() =>
+        updateDoc(storeRef, {
+          departments: arrayUnion(cleanDept),
+          ...(cleanSubcategories.length > 0 ? { brands: arrayUnion(...cleanSubcategories) } : {}),
+          updatedAt: serverTimestamp(),
+        })
+      );
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `stores/${uid}`);
+    }
+  } finally {
+    removeInFlightDept(uid, cleanDept);
+    for (const sub of cleanSubcategories) {
+      removeInFlightBrand(uid, sub);
+      removeInFlightSubcat(uid, cleanDept, sub);
+    }
+    for (const safeId of trackedIds) {
+      removeInFlightItem(uid, safeId);
+    }
+  }
+}
+
+
