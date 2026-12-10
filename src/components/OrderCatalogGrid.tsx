@@ -141,7 +141,9 @@ export function OrderCatalogGrid({
   const [selectedSectionId, setSelectedSectionId] = useState<string>('ALL');
   const [overlaySearchOpen, setOverlaySearchOpen] = useState(false);
   const [overlaySearchQuery, setOverlaySearchQuery] = useState('');
-  const [activeHookahSubgroup, setActiveHookahSubgroup] = useState<string>('ALL');
+  const [activeHookahSubgroup, setActiveHookahSubgroup] = useState<string>(
+    HOOKAH_SUBCATEGORY_NAMES[0]
+  );
   const prevDepartmentRef = useRef<string>(selectedDepartment);
   const prevBrandRef = useRef<string>(selectedBrand);
   const frontBodyRef = useRef<HTMLDivElement>(null);
@@ -225,7 +227,7 @@ export function OrderCatalogGrid({
   useEffect(() => {
     setOverlaySearchOpen(false);
     setOverlaySearchQuery('');
-    setActiveHookahSubgroup('ALL');
+    setActiveHookahSubgroup(HOOKAH_SUBCATEGORY_NAMES[0]);
     if (openSubcategoryKey && frontBodyRef.current) {
       frontBodyRef.current.scrollTop = 0;
     }
@@ -542,20 +544,16 @@ export function OrderCatalogGrid({
     const hookahTabs = isHookahFlavorGroup ? Array.from(hookahBuckets.keys()) : [];
     const effectiveHookahTab =
       isHookahFlavorGroup && hookahTabs.length > 0
-        ? activeHookahSubgroup === 'ALL' || hookahTabs.includes(activeHookahSubgroup)
+        ? hookahTabs.includes(activeHookahSubgroup)
           ? activeHookahSubgroup
-          : 'ALL'
+          : hookahTabs[0]
         : null;
 
     const visibleHookahSectionNames =
-      isHookahFlavorGroup && effectiveHookahTab !== null
-        ? effectiveHookahTab === 'ALL'
-          ? hookahTabs.filter((name) => (hookahBuckets.get(name)?.length ?? 0) > 0)
-          : [effectiveHookahTab]
-        : [];
+      isHookahFlavorGroup && effectiveHookahTab !== null ? [effectiveHookahTab] : [];
 
     const baseOverlayItems =
-      effectiveHookahTab !== null && effectiveHookahTab !== 'ALL'
+      effectiveHookahTab !== null
         ? (hookahBuckets.get(effectiveHookahTab) ?? [])
         : activeSubcategoryGroup.items;
 
@@ -651,27 +649,8 @@ export function OrderCatalogGrid({
               <div
                 role="tablist"
                 aria-label="Hookah flavor brand and size sections"
-                className="flex flex-wrap items-center gap-1 p-1 bg-white/70 backdrop-blur-xl border border-white/90 rounded-2xl shadow-xs"
+                className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 bg-white/70 backdrop-blur-xl border border-white/90 rounded-2xl shadow-xs"
               >
-                <button
-                  type="button"
-                  role="tab"
-                  data-glass={effectiveHookahTab === 'ALL' ? undefined : 'plain'}
-                  aria-selected={effectiveHookahTab === 'ALL'}
-                  onClick={() => {
-                    setActiveHookahSubgroup('ALL');
-                    if (frontBodyRef.current) {
-                      frontBodyRef.current.scrollTop = 0;
-                    }
-                  }}
-                  className={`px-3 min-h-[34px] sm:min-h-[32px] text-xs font-semibold rounded-xl transition-all whitespace-nowrap ${
-                    effectiveHookahTab === 'ALL'
-                      ? `${theme.solidBg} ${theme.solidText} shadow-xs`
-                      : 'text-slate-700 hover:text-slate-950 hover:bg-white/70'
-                  }`}
-                >
-                  All Sections
-                </button>
                 {hookahTabs.map((tabName) => {
                   const tabItems = hookahBuckets.get(tabName) ?? [];
                   const isActiveTab = effectiveHookahTab === tabName;
@@ -689,16 +668,16 @@ export function OrderCatalogGrid({
                           frontBodyRef.current.scrollTop = 0;
                         }
                       }}
-                      className={`inline-flex items-center gap-1.5 px-3 min-h-[34px] sm:min-h-[32px] text-xs font-semibold rounded-xl transition-all whitespace-nowrap ${
+                      className={`inline-flex items-center justify-center gap-1.5 px-2.5 min-h-[36px] sm:min-h-[34px] text-xs font-semibold rounded-xl transition-all whitespace-nowrap ${
                         isActiveTab
                           ? `${theme.solidBg} ${theme.solidText} shadow-xs`
                           : 'text-slate-700 hover:text-slate-950 hover:bg-white/70'
                       }`}
                     >
-                      <span>{tabName}</span>
+                      <span className="truncate">{tabName}</span>
                       {orderedCount > 0 && (
                         <span
-                          className={`text-[10px] font-mono font-bold tabular-nums px-1.5 py-0.5 rounded-md ${
+                          className={`text-[10px] font-mono font-bold tabular-nums px-1.5 py-0.5 rounded-md shrink-0 ${
                             isActiveTab
                               ? 'bg-white/25 text-white'
                               : `${theme.softBg} ${theme.accentText}`
@@ -810,7 +789,21 @@ export function OrderCatalogGrid({
             ) : isHookahFlavorGroup && visibleHookahSectionNames.length > 0 ? (
               <div className="space-y-5">
                 {visibleHookahSectionNames.map((sectionName) => {
-                  const sectionItems = hookahBuckets.get(sectionName) ?? [];
+                  const rawItems = hookahBuckets.get(sectionName) ?? [];
+                  const sectionItems = [...rawItems].sort((a, b) => {
+                    const aLabel =
+                      sectionName !== 'Other'
+                        ? stripHookahSubgroupPrefix(a.flavor || a.fullName, sectionName)
+                        : a.flavor || a.fullName;
+                    const bLabel =
+                      sectionName !== 'Other'
+                        ? stripHookahSubgroupPrefix(b.flavor || b.fullName, sectionName)
+                        : b.flavor || b.fullName;
+                    return aLabel.localeCompare(bLabel, undefined, {
+                      numeric: true,
+                      sensitivity: 'base',
+                    });
+                  });
                   return (
                     <div key={sectionName} className="space-y-2.5">
                       <div

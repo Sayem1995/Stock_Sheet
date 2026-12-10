@@ -127,14 +127,6 @@ const HOOKAH_SUBGROUP_INDEX = new Map<string, number>(
   HOOKAH_SUBCATEGORY_NAMES.map((name, idx) => [name.toLowerCase(), idx])
 );
 
-const AL_FAKHER_ORDER_MAP = new Map<string, number>(
-  AL_FAKHER_FLAVORS.map((flavor, idx) => [flavor.toLowerCase(), idx])
-);
-
-const ADALYA_ORDER_MAP = new Map<string, number>(
-  ADALYA_FLAVORS.map((flavor, idx) => [flavor.toLowerCase(), idx])
-);
-
 function escapeCsvCell(value: string): string {
   if (/[",\r\n]/.test(value)) {
     return `"${value.replace(/"/g, '""')}"`;
@@ -220,20 +212,14 @@ export function compareHookahFlavorItems(
   const bGroupIdx = bGroup ? (HOOKAH_SUBGROUP_INDEX.get(bGroup.toLowerCase()) ?? 999) : 999;
   if (aGroupIdx !== bGroupIdx) return aGroupIdx - bGroupIdx;
 
-  if (aGroup) {
-    const aClean = stripHookahSubgroupPrefix(a.flavor || a.fullName, aGroup).toLowerCase();
-    const bClean = stripHookahSubgroupPrefix(b.flavor || b.fullName, aGroup).toLowerCase();
-    const map = aGroup.toLowerCase().startsWith('al fakher')
-      ? AL_FAKHER_ORDER_MAP
-      : ADALYA_ORDER_MAP;
-    const aIdx = map.get(aClean);
-    const bIdx = map.get(bClean);
-    if (aIdx !== undefined && bIdx !== undefined) return aIdx - bIdx;
-    if (aIdx !== undefined) return -1;
-    if (bIdx !== undefined) return 1;
-  }
+  const aLabel = aGroup
+    ? stripHookahSubgroupPrefix(a.flavor || a.fullName, aGroup)
+    : a.flavor || a.fullName;
+  const bLabel = bGroup
+    ? stripHookahSubgroupPrefix(b.flavor || b.fullName, bGroup)
+    : b.flavor || b.fullName;
 
-  return (a.flavor || a.fullName).localeCompare(b.flavor || b.fullName, undefined, {
+  return aLabel.localeCompare(bLabel, undefined, {
     numeric: true,
     sensitivity: 'base',
   });
