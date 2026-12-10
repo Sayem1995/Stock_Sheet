@@ -10,6 +10,11 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  getHookahSubgroupForItem,
+  HOOKAH_SUBCATEGORY_NAMES,
+  stripHookahSubgroupPrefix,
+} from '../data/hookahFlavorSeed';
 import type { InventoryItem } from '../types/inventory';
 import { getDepartmentTheme } from '../utils/departmentTheme';
 import { parseNonNegativeInt } from '../utils/inventory';
@@ -136,6 +141,7 @@ export function OrderCatalogGrid({
   const [selectedSectionId, setSelectedSectionId] = useState<string>('ALL');
   const [overlaySearchOpen, setOverlaySearchOpen] = useState(false);
   const [overlaySearchQuery, setOverlaySearchQuery] = useState('');
+  const [activeHookahSubgroup, setActiveHookahSubgroup] = useState<string>('ALL');
   const prevDepartmentRef = useRef<string>(selectedDepartment);
   const prevBrandRef = useRef<string>(selectedBrand);
   const frontBodyRef = useRef<HTMLDivElement>(null);
@@ -159,6 +165,12 @@ export function OrderCatalogGrid({
 
     const firstCat = categoryGroups[0];
 
+    if (isSearching) {
+      setOpenCategory(firstCat.department);
+      setOpenSubcategoryKey(null);
+      return;
+    }
+
     if (selectedDepartment !== 'ALL') {
       const targetCat =
         categoryGroups.find((c) => c.department === selectedDepartment) ?? firstCat;
@@ -174,11 +186,6 @@ export function OrderCatalogGrid({
           prev && targetCat.subcategories.some((s) => s.key === prev) ? prev : null
         );
       }
-      return;
-    }
-
-    if (isSearching) {
-      setOpenCategory(firstCat.department);
       return;
     }
 
@@ -218,6 +225,7 @@ export function OrderCatalogGrid({
   useEffect(() => {
     setOverlaySearchOpen(false);
     setOverlaySearchQuery('');
+    setActiveHookahSubgroup('ALL');
     if (openSubcategoryKey && frontBodyRef.current) {
       frontBodyRef.current.scrollTop = 0;
     }
@@ -310,9 +318,17 @@ export function OrderCatalogGrid({
   const renderProductCard = (
     item: InventoryItem,
     theme: ReturnType<typeof getDepartmentTheme>,
-    inFrontPanel: boolean
+    inFrontPanel: boolean,
+    activeSubgroupLabel?: string
   ) => {
     const isOrdering = item.orderQty > 0;
+    const displayFlavor = activeSubgroupLabel
+      ? stripHookahSubgroupPrefix(item.flavor, activeSubgroupLabel)
+      : item.flavor;
+    const showNote =
+      Boolean(item.notes) &&
+      (!activeSubgroupLabel ||
+        item.notes!.trim().toLowerCase() !== activeSubgroupLabel.toLowerCase());
     return (
       <div
         key={item.id}
@@ -334,9 +350,9 @@ export function OrderCatalogGrid({
             className={`flex-1 min-w-0 text-left rounded-xl -m-1 p-1 transition-colors focus-visible:outline-none focus-visible:ring-2 ${theme.focusRing}`}
           >
             <div className="text-sm font-semibold text-slate-900 leading-snug break-words">
-              {item.flavor}
+              {displayFlavor}
             </div>
-            {item.notes && (
+            {showNote && (
               <div className="mt-0.5 text-xs text-slate-600 truncate">{item.notes}</div>
             )}
           </button>
@@ -500,13 +516,56 @@ export function OrderCatalogGrid({
     const isBodyOilsTab =
       activeSubcategoryGroup.department.toLowerCase().includes('body oil') ||
       activeSubcategoryGroup.brand.toLowerCase().includes('body oil');
+    const isHookahFlavorGroup =
+      activeSubcategoryGroup.brand.trim().toLowerCase().includes('hookah flavor') ||
+      activeSubcategoryGroup.items.some((item) => getHookahSubgroupForItem(item) !== null);
+
+    const hookahBuckets = new Map<string, InventoryItem[]>();
+    if (isHookahFlavorGroup) {
+      for (const name of HOOKAH_SUBCATEGORY_NAMES) {
+        hookahBuckets.set(name, []);
+      }
+      const otherHookahItems: InventoryItem[] = [];
+      for (const item of activeSubcategoryGroup.items) {
+        const sub = getHookahSubgroupForItem(item);
+        if (sub && hookahBuckets.has(sub)) {
+          hookahBuckets.get(sub)!.push(item);
+        } else {
+          otherHookahItems.push(item);
+        }
+      }
+      if (otherHookahItems.length > 0) {
+        hookahBuckets.set('Other', otherHookahItems);
+      }
+    }
+
+    const hookahTabs = isHookahFlavorGroup ? Array.from(hookahBuckets.keys()) : [];
+    const effectiveHookahTab =
+      isHookahFlavorGroup && hookahTabs.length > 0
+        ? activeHookahSubgroup === 'ALL' || hookahTabs.includes(activeHookahSubgroup)
+          ? activeHookahSubgroup
+          : 'ALL'
+        : null;
+
+    const visibleHookahSectionNames =
+      isHookahFlavorGroup && effectiveHookahTab !== null
+        ? effectiveHookahTab === 'ALL'
+          ? hookahTabs.filter((name) => (hookahBuckets.get(name)?.length ?? 0) > 0)
+          : [effectiveHookahTab]
+        : [];
+
+    const baseOverlayItems =
+      effectiveHookahTab !== null && effectiveHookahTab !== 'ALL'
+        ? (hookahBuckets.get(effectiveHookahTab) ?? [])
+        : activeSubcategoryGroup.items;
+
     const trimmedOverlaySearch = isBodyOilsTab ? overlaySearchQuery.trim().toLowerCase() : '';
     const filteredOverlayItems = trimmedOverlaySearch
-      ? activeSubcategoryGroup.items.filter((item) => {
+      ? baseOverlayItems.filter((item) => {
           const haystack = `${item.flavor} ${item.fullName} ${item.notes ?? ''}`.toLowerCase();
           return haystack.includes(trimmedOverlaySearch);
         })
-      : activeSubcategoryGroup.items;
+      : baseOverlayItems;
 
     return (
       <div
@@ -588,6 +647,72 @@ export function OrderCatalogGrid({
               </div>
             </div>
 
+            {isHookahFlavorGroup && activeSubcategoryGroup.items.length > 0 && (
+              <div
+                role="tablist"
+                aria-label="Hookah flavor brand and size sections"
+                className="flex flex-wrap items-center gap-1 p-1 bg-white/70 backdrop-blur-xl border border-white/90 rounded-2xl shadow-xs"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  data-glass={effectiveHookahTab === 'ALL' ? undefined : 'plain'}
+                  aria-selected={effectiveHookahTab === 'ALL'}
+                  onClick={() => {
+                    setActiveHookahSubgroup('ALL');
+                    if (frontBodyRef.current) {
+                      frontBodyRef.current.scrollTop = 0;
+                    }
+                  }}
+                  className={`px-3 min-h-[34px] sm:min-h-[32px] text-xs font-semibold rounded-xl transition-all whitespace-nowrap ${
+                    effectiveHookahTab === 'ALL'
+                      ? `${theme.solidBg} ${theme.solidText} shadow-xs`
+                      : 'text-slate-700 hover:text-slate-950 hover:bg-white/70'
+                  }`}
+                >
+                  All Sections
+                </button>
+                {hookahTabs.map((tabName) => {
+                  const tabItems = hookahBuckets.get(tabName) ?? [];
+                  const isActiveTab = effectiveHookahTab === tabName;
+                  const orderedCount = tabItems.reduce((sum, i) => sum + (i.orderQty > 0 ? 1 : 0), 0);
+                  return (
+                    <button
+                      key={tabName}
+                      type="button"
+                      role="tab"
+                      data-glass={isActiveTab ? undefined : 'plain'}
+                      aria-selected={isActiveTab}
+                      onClick={() => {
+                        setActiveHookahSubgroup(tabName);
+                        if (frontBodyRef.current) {
+                          frontBodyRef.current.scrollTop = 0;
+                        }
+                      }}
+                      className={`inline-flex items-center gap-1.5 px-3 min-h-[34px] sm:min-h-[32px] text-xs font-semibold rounded-xl transition-all whitespace-nowrap ${
+                        isActiveTab
+                          ? `${theme.solidBg} ${theme.solidText} shadow-xs`
+                          : 'text-slate-700 hover:text-slate-950 hover:bg-white/70'
+                      }`}
+                    >
+                      <span>{tabName}</span>
+                      {orderedCount > 0 && (
+                        <span
+                          className={`text-[10px] font-mono font-bold tabular-nums px-1.5 py-0.5 rounded-md ${
+                            isActiveTab
+                              ? 'bg-white/25 text-white'
+                              : `${theme.softBg} ${theme.accentText}`
+                          }`}
+                        >
+                          {orderedCount}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             {isBodyOilsTab && overlaySearchOpen && (
               <div className="relative">
                 <Search
@@ -660,21 +785,63 @@ export function OrderCatalogGrid({
             ) : filteredOverlayItems.length === 0 ? (
               <div className="py-12 px-4 text-center">
                 <p className="text-sm font-bold text-slate-900">
-                  No matching items for "{overlaySearchQuery.trim()}"
+                  {trimmedOverlaySearch
+                    ? `No matching items for "${overlaySearchQuery.trim()}"`
+                    : `No items in "${effectiveHookahTab ?? activeSubcategoryGroup.brand}" yet`}
                 </p>
                 <p className="mt-1 text-xs text-slate-600 max-w-xs mx-auto">
-                  Try another keyword or clear the search to see all items in {activeSubcategoryGroup.brand}.
+                  {trimmedOverlaySearch
+                    ? `Try another keyword or clear the search to see all items in ${activeSubcategoryGroup.brand}.`
+                    : 'Tap Add Item to add flavors into this subcategory.'}
                 </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOverlaySearchQuery('');
-                    overlaySearchInputRef.current?.focus();
-                  }}
-                  className="mt-4 inline-flex items-center px-4 min-h-[38px] text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl shadow-xs transition-colors"
-                >
-                  Clear Search
-                </button>
+                {trimmedOverlaySearch && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOverlaySearchQuery('');
+                      overlaySearchInputRef.current?.focus();
+                    }}
+                    className="mt-4 inline-flex items-center px-4 min-h-[38px] text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl shadow-xs transition-colors"
+                  >
+                    Clear Search
+                  </button>
+                )}
+              </div>
+            ) : isHookahFlavorGroup && visibleHookahSectionNames.length > 0 ? (
+              <div className="space-y-5">
+                {visibleHookahSectionNames.map((sectionName) => {
+                  const sectionItems = hookahBuckets.get(sectionName) ?? [];
+                  return (
+                    <div key={sectionName} className="space-y-2.5">
+                      <div
+                        className={`flex items-center justify-between gap-2 px-3.5 py-2 rounded-2xl border border-white/80 backdrop-blur-md ${theme.softBg} ${theme.softText}`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className={`w-2 h-2 rounded-full shrink-0 ${theme.swatchBg}`}
+                            aria-hidden="true"
+                          />
+                          <h3 className="text-xs font-extrabold uppercase tracking-wider truncate">
+                            {sectionName}
+                          </h3>
+                        </div>
+                        <span className="text-[11px] font-mono font-bold tabular-nums opacity-75 shrink-0">
+                          {sectionItems.length}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                        {sectionItems.map((item) =>
+                          renderProductCard(
+                            item,
+                            theme,
+                            true,
+                            sectionName !== 'Other' ? sectionName : undefined
+                          )
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -788,8 +955,9 @@ export function OrderCatalogGrid({
     );
   };
 
-  // When viewing a specific category, render its subcategories directly as single-open dropdown triggers
-  if (selectedDepartment !== 'ALL' && categoryGroups.length === 1) {
+  // When viewing a specific category (and not running a global search),
+  // render its subcategories directly as single-open dropdown triggers
+  if (!isSearching && selectedDepartment !== 'ALL' && categoryGroups.length === 1) {
     return (
       <>
         {renderSubcategoryListForCategory(categoryGroups[0], true)}
@@ -798,14 +966,31 @@ export function OrderCatalogGrid({
     );
   }
 
-  // When viewing All Categories, render Categories as single-open dropdown lists,
-  // each containing its Subcategories (whose products open cleanly in front)
+  // When viewing All Categories OR searching across all products, render each matching Category
+  // with its Subcategories (all matching categories stay expanded automatically while searching)
   return (
     <>
+      {isSearching && (
+        <div className="flex items-center justify-between gap-2 px-3.5 py-2 rounded-2xl bg-white/65 border border-white/85 backdrop-blur-md text-xs text-slate-700">
+          <span className="font-semibold">
+            Showing <span className="font-mono font-bold text-slate-950">{items.length}</span>{' '}
+            {items.length === 1 ? 'product' : 'products'} across{' '}
+            <span className="font-mono font-bold text-slate-950">{categoryGroups.length}</span>{' '}
+            {categoryGroups.length === 1 ? 'category' : 'categories'}
+          </span>
+          <button
+            type="button"
+            onClick={onResetFilters}
+            className="text-indigo-700 hover:text-indigo-900 font-semibold whitespace-nowrap"
+          >
+            Clear
+          </button>
+        </div>
+      )}
       <div className="space-y-3">
         {categoryGroups.map((cat) => {
           const theme = getDepartmentTheme(cat.department);
-          const isCatOpen = openCategory === cat.department;
+          const isCatOpen = isSearching || openCategory === cat.department;
 
           return (
             <div

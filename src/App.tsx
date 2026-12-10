@@ -33,17 +33,18 @@ import {
   PHONE_SCREEN_SUBCATEGORY,
 } from './data/departmentsSeed';
 import {
-  ADALYA_FLAVORS,
-  AL_FAKHER_FLAVORS,
+  compareHookahFlavorItems,
   HOOKAH_SUBCATEGORY_CATALOG,
-  resolveHookahDepartmentName,
+  HOOKAH_SUBCATEGORY_NAMES,
+  LEGACY_HOOKAH_SEPARATE_DEPARTMENT,
+  resolveHookahFlavorTarget,
 } from './data/hookahFlavorSeed';
 import {
   cloudAddDepartment,
   cloudAddItemsToSubcategory,
-  cloudAddSubcategoriesAndItems,
   cloudAddSubcategory,
   cloudBatchUpdateOrderQtys,
+  cloudCleanupAutoSeededHookahDepartment,
   cloudCompleteOrder,
   cloudDeleteDepartment,
   cloudDeleteItem,
@@ -96,33 +97,19 @@ const PHONE_SCREEN_ORDER_MAP = new Map<string, number>(
   IPHONE_SCREEN_REPLACEMENT_MODELS.map((model, idx) => [model.toLowerCase(), idx])
 );
 
-const AL_FAKHER_ORDER_MAP = new Map<string, number>(
-  AL_FAKHER_FLAVORS.map((flavor, idx) => [flavor.toLowerCase(), idx])
-);
-
-const ADALYA_ORDER_MAP = new Map<string, number>(
-  ADALYA_FLAVORS.map((flavor, idx) => [flavor.toLowerCase(), idx])
-);
-
-function compareSubcategoryItemFlavors(brand: string, aFlavor: string, bFlavor: string): number {
-  const lowerBrand = brand.trim().toLowerCase();
-  const orderMap =
-    lowerBrand === PHONE_SCREEN_SUBCATEGORY.toLowerCase()
-      ? PHONE_SCREEN_ORDER_MAP
-      : lowerBrand === 'al fakher 50g' || lowerBrand === 'al fakher 250g'
-        ? AL_FAKHER_ORDER_MAP
-        : lowerBrand === 'adalya 50g' || lowerBrand === 'adalya 250g'
-          ? ADALYA_ORDER_MAP
-          : null;
-
-  if (orderMap) {
-    const aIdx = orderMap.get(aFlavor.trim().toLowerCase());
-    const bIdx = orderMap.get(bFlavor.trim().toLowerCase());
+function compareSubcategoryItems(a: InventoryItem, b: InventoryItem): number {
+  const lowerBrand = a.brand.trim().toLowerCase();
+  if (lowerBrand === PHONE_SCREEN_SUBCATEGORY.toLowerCase()) {
+    const aIdx = PHONE_SCREEN_ORDER_MAP.get(a.flavor.trim().toLowerCase());
+    const bIdx = PHONE_SCREEN_ORDER_MAP.get(b.flavor.trim().toLowerCase());
     if (aIdx !== undefined && bIdx !== undefined) return aIdx - bIdx;
     if (aIdx !== undefined) return -1;
     if (bIdx !== undefined) return 1;
   }
-  return aFlavor.localeCompare(bFlavor, undefined, { numeric: true, sensitivity: 'base' });
+  if (lowerBrand.includes('hookah flavor')) {
+    return compareHookahFlavorItems(a, b);
+  }
+  return a.flavor.localeCompare(b.flavor, undefined, { numeric: true, sensitivity: 'base' });
 }
 
 export default function App() {
@@ -433,15 +420,16 @@ export default function App() {
     setToastMessage(`Added ${newItems.length} iPhone screen replacement models to ${targetSubcat}`);
   }, [cloudSynced, isStoreOwner, activeStoreId]);
 
-  // One-time safe additive sync: ensures the Hookah Flavor section has all 4 subcategories
-  // (Al Fakher 50G, Al Fakher 250G, Adalya 50G, Adalya 250G) and their full flavor catalogs
-  // without touching any existing products, order quantities, or order history.
+  // One-time safe additive sync: places all 4 Hookah sub-categories
+  // (Al Fakher 50G, Al Fakher 250G, Adalya 50G, Adalya 250G — 194 flavors) directly inside
+  // the user's "Hookah Flavor" subcategory under SMOKING ACCESSORIES, and cleans up any
+  // untouched v1 auto-seeded items from the stray top-level HOOKAH FLAVOR tab if present.
   const hookahSeedAttemptedRef = useRef<string | null>(null);
   useEffect(() => {
     if (!cloudSynced || !isStoreOwner || !activeStoreId) return;
     if (hookahSeedAttemptedRef.current === activeStoreId) return;
 
-    const storageKey = `stocksheet_hookah_flavors_seed_v1_${activeStoreId}`;
+    const storageKey = `stocksheet_hookah_flavors_in_smoking_v2_${activeStoreId}`;
     try {
       if (window.localStorage.getItem(storageKey) === 'done') {
         hookahSeedAttemptedRef.current = activeStoreId;
@@ -454,19 +442,10 @@ export default function App() {
     const currentState = stateRef.current;
     hookahSeedAttemptedRef.current = activeStoreId;
 
-    const targetDept = resolveHookahDepartmentName(
+    const { department: targetDept, subcategory: targetSubcat } = resolveHookahFlavorTarget(
       currentState.departments,
-      currentState.customSubcategories
-    );
-
-    const existingSubcatsInDept = currentState.customSubcategories[targetDept] ?? [];
-    const existingBrandsInDept = Array.from(
-      new Set([
-        ...existingSubcatsInDept,
-        ...currentState.items
-          .filter((i) => i.department === targetDept)
-          .map((i) => i.brand),
-      ])
+      currentState.customSubcategories,
+      currentState.items
     );
 
     const existingIds = new Set(currentState.items.map((item) => sanitizeDocId(item.id, 'sku')));
@@ -477,19 +456,12 @@ export default function App() {
     );
 
     const now = new Date().toISOString();
-    const resolvedSubcats: string[] = [];
     const newItems: InventoryItem[] = [];
 
     for (const group of HOOKAH_SUBCATEGORY_CATALOG) {
-      const matchedExisting = existingBrandsInDept.find(
-        (b) => b.trim().toLowerCase() === group.name.toLowerCase()
-      );
-      const targetSubcat = matchedExisting ?? group.name;
-      resolvedSubcats.push(targetSubcat);
-
       for (const flavor of group.flavors) {
-        const fullName = `${targetSubcat} — ${flavor}`;
-        const key = canonicalProductKey(targetDept, targetSubcat, fullName, flavor);
+        const fullName = `${group.name} - ${flavor}`;
+        const key = canonicalProductKey(targetDept, targetSubcat, fullName, fullName);
         if (existingKeys.has(key)) continue;
 
         const id = sanitizeDocId(makeItemId(targetSubcat, fullName, targetDept), 'sku');
@@ -502,22 +474,51 @@ export default function App() {
           department: targetDept,
           brand: targetSubcat,
           fullName,
-          flavor,
+          flavor: fullName,
           onHand: 0,
           parLevel: 0,
           orderQty: 0,
-          notes: '',
+          notes: group.name,
           updatedAt: now,
         });
       }
     }
 
-    const missingSubcats = resolvedSubcats.filter(
-      (sub) =>
-        !existingSubcatsInDept.some((existing) => existing.trim().toLowerCase() === sub.toLowerCase())
-    );
+    // Detect untouched v1 auto-seeded items inside the stray separate "HOOKAH FLAVOR" department
+    const v1SeedIds = new Set<string>();
+    for (const group of HOOKAH_SUBCATEGORY_CATALOG) {
+      for (const flavor of group.flavors) {
+        const fullName = `${group.name} — ${flavor}`;
+        v1SeedIds.add(
+          sanitizeDocId(makeItemId(group.name, fullName, LEGACY_HOOKAH_SEPARATE_DEPARTMENT), 'sku')
+        );
+      }
+    }
 
-    if (newItems.length === 0 && missingSubcats.length === 0) {
+    const legacyItemsToDelete = currentState.items
+      .filter(
+        (item) =>
+          item.department === LEGACY_HOOKAH_SEPARATE_DEPARTMENT &&
+          item.orderQty === 0 &&
+          v1SeedIds.has(sanitizeDocId(item.id, 'sku'))
+      )
+      .map((item) => item.id);
+
+    const legacyItemIdSet = new Set(legacyItemsToDelete);
+    const remainingInLegacyDept = currentState.items.filter(
+      (item) =>
+        item.department === LEGACY_HOOKAH_SEPARATE_DEPARTMENT && !legacyItemIdSet.has(item.id)
+    );
+    const hasLegacyDept = currentState.departments.includes(LEGACY_HOOKAH_SEPARATE_DEPARTMENT);
+    const removeLegacyDept =
+      hasLegacyDept &&
+      targetDept !== LEGACY_HOOKAH_SEPARATE_DEPARTMENT &&
+      remainingInLegacyDept.length === 0 &&
+      (legacyItemsToDelete.length > 0 ||
+        (currentState.customSubcategories[LEGACY_HOOKAH_SEPARATE_DEPARTMENT]?.length ?? 0) > 0);
+    const legacySubcatsToDelete = removeLegacyDept ? [...HOOKAH_SUBCATEGORY_NAMES] : [];
+
+    if (newItems.length === 0 && legacyItemsToDelete.length === 0 && !removeLegacyDept) {
       try {
         window.localStorage.setItem(storageKey, 'done');
       } catch {
@@ -529,27 +530,57 @@ export default function App() {
     setState((prev) => {
       const prevIds = new Set(prev.items.map((i) => sanitizeDocId(i.id, 'sku')));
       const dedupedNew = newItems.filter((i) => !prevIds.has(sanitizeDocId(i.id, 'sku')));
-      const prevCustom = prev.customSubcategories[targetDept] ?? [];
-      const nextCustomForDept = Array.from(new Set([...prevCustom, ...resolvedSubcats]));
-      const nextDepartments = prev.departments.includes(targetDept)
-        ? prev.departments
-        : [...prev.departments, targetDept];
-      const nextBrands = Array.from(new Set([...prev.brands, ...resolvedSubcats]));
+      const filteredItems =
+        legacyItemIdSet.size > 0
+          ? prev.items.filter((i) => !legacyItemIdSet.has(i.id))
+          : prev.items;
+
+      const nextCustomSubcategories = { ...prev.customSubcategories };
+      if (removeLegacyDept) {
+        delete nextCustomSubcategories[LEGACY_HOOKAH_SEPARATE_DEPARTMENT];
+      }
+      const prevTargetCustom = nextCustomSubcategories[targetDept] ?? [];
+      if (!prevTargetCustom.includes(targetSubcat)) {
+        nextCustomSubcategories[targetDept] = [...prevTargetCustom, targetSubcat];
+      }
+
+      let nextDepartments = removeLegacyDept
+        ? prev.departments.filter((d) => d !== LEGACY_HOOKAH_SEPARATE_DEPARTMENT)
+        : [...prev.departments];
+      if (!nextDepartments.includes(targetDept)) {
+        nextDepartments = [...nextDepartments, targetDept];
+      }
+
+      const legacySubcatSet = new Set(legacySubcatsToDelete);
+      const nextBrands = Array.from(
+        new Set([
+          ...prev.brands.filter((b) => !legacySubcatSet.has(b)),
+          targetSubcat,
+        ])
+      );
 
       return {
         ...prev,
         departments: nextDepartments,
         brands: nextBrands,
-        customSubcategories: {
-          ...prev.customSubcategories,
-          [targetDept]: nextCustomForDept,
-        },
-        items: [...prev.items, ...dedupedNew],
+        customSubcategories: nextCustomSubcategories,
+        items: [...filteredItems, ...dedupedNew],
       };
     });
 
     runCloudMutation(async () => {
-      await cloudAddSubcategoriesAndItems(activeStoreId, targetDept, resolvedSubcats, newItems);
+      if (newItems.length > 0) {
+        await cloudAddItemsToSubcategory(activeStoreId, targetDept, targetSubcat, newItems);
+      }
+      if (legacyItemsToDelete.length > 0 || removeLegacyDept) {
+        await cloudCleanupAutoSeededHookahDepartment(
+          activeStoreId,
+          LEGACY_HOOKAH_SEPARATE_DEPARTMENT,
+          legacyItemsToDelete,
+          legacySubcatsToDelete,
+          removeLegacyDept
+        );
+      }
       try {
         window.localStorage.setItem(storageKey, 'done');
       } catch {
@@ -557,9 +588,11 @@ export default function App() {
       }
     });
 
-    setToastMessage(
-      `Added ${resolvedSubcats.length} hookah subcategories & ${newItems.length} flavors to ${targetDept}`
-    );
+    if (newItems.length > 0) {
+      setToastMessage(
+        `Added ${newItems.length} hookah flavors (4 sub-categories) into ${targetSubcat}`
+      );
+    }
   }, [cloudSynced, isStoreOwner, activeStoreId]);
 
   const showToast = (msg: string) => {
@@ -593,9 +626,10 @@ export default function App() {
   }, [state.items, state.brands, state.departments, state.customSubcategories]);
 
   const visibleItems = useMemo(() => {
+    const isGlobalSearch = searchQuery.trim().length > 0;
     const filtered = filterAndSortItems(state.items, {
-      departmentFilter: selectedDepartment,
-      brandFilter: selectedBrand,
+      departmentFilter: isGlobalSearch ? 'ALL' : selectedDepartment,
+      brandFilter: isGlobalSearch ? 'ALL' : selectedBrand,
       statusFilter: showOnlyOrdered ? 'need_order' : 'all',
       searchQuery,
       sortField: 'name',
@@ -610,7 +644,7 @@ export default function App() {
       if (deptDiff !== 0) return deptDiff;
       const brandDiff = (brandOrder.get(a.brand) ?? 9999) - (brandOrder.get(b.brand) ?? 9999);
       if (brandDiff !== 0) return brandDiff;
-      return compareSubcategoryItemFlavors(a.brand, a.flavor, b.flavor);
+      return compareSubcategoryItems(a, b);
     });
   }, [
     state.items,
@@ -631,7 +665,7 @@ export default function App() {
           if (deptDiff !== 0) return deptDiff;
           const brandDiff = a.brand.localeCompare(b.brand);
           if (brandDiff !== 0) return brandDiff;
-          return compareSubcategoryItemFlavors(a.brand, a.flavor, b.flavor);
+          return compareSubcategoryItems(a, b);
         }),
     [state.items]
   );
@@ -644,11 +678,13 @@ export default function App() {
   const handleSelectDepartment = (dept: string) => {
     setSelectedDepartment(dept);
     setSelectedBrand('ALL');
+    setSearchQuery('');
   };
 
   const handleSelectCategoryAndSubcategory = (dept: string, subcat: string) => {
     setSelectedDepartment(dept);
     setSelectedBrand(subcat);
+    setSearchQuery('');
   };
 
   const handleUpdateOrderQty = (id: string, nextQty: number) => {
@@ -1353,14 +1389,11 @@ export default function App() {
                       />
                       <input
                         type="search"
+                        enterKeyHint="search"
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder={
-                          selectedDepartment === 'ALL'
-                            ? 'Search items, subcategories, or flavors...'
-                            : `Search inside ${selectedDepartment}...`
-                        }
-                        aria-label="Search items to order"
+                        placeholder="Search all products, brands, or flavors..."
+                        aria-label="Search all products to order"
                         className="w-full pl-10 pr-9 min-h-[44px] sm:min-h-[38px] text-base sm:text-sm ios-glass-input rounded-2xl text-slate-900 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                       />
                       {searchQuery && (

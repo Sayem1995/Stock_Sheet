@@ -1,13 +1,9 @@
-import {
-  buildHookahDepartmentCsv,
-  HOOKAH_FLAVOR_DEFAULT_DEPARTMENT,
-} from './hookahFlavorSeed';
+import { buildHookahSubcategoryCsvBlock } from './hookahFlavorSeed';
 
 export const DEFAULT_DEPARTMENTS = [
   'VAPES',
   'WRAPS, BLUNTS & PAPERS',
   'CIGARETTES',
-  'HOOKAH FLAVOR',
   'SMOKING ACCESSORIES',
   'SODA & CANDIES',
   'PHONE, SPEAKERS, ACCESSORIES',
@@ -175,7 +171,9 @@ Formula 420 Original Cleaner 12oz,,,
 Randy's Black Label Cleaner 12oz,,,
 Brass Pipe Screens (5ct Pack),,,
 Stainless Steel Pipe Screens (5ct Pack),,,
-RAW Filter Tips Booklet,,,`,
+RAW Filter Tips Booklet,,,
+,,,
+${buildHookahSubcategoryCsvBlock()}`,
   },
   {
     department: 'SODA & CANDIES',
@@ -568,9 +566,5 @@ Wild Berry Incense Sticks Assorted,,,
 Satya Nag Champa 15g Box,,,
 Ozium Air Sanitizer Spray Original,,,
 Smoke Odor Exterminator Candle,,,`,
-  },
-  {
-    department: HOOKAH_FLAVOR_DEFAULT_DEPARTMENT,
-    csv: buildHookahDepartmentCsv(),
   },
 ];

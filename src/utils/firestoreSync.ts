@@ -1,4 +1,5 @@
 import {
+  arrayRemove,
   arrayUnion,
   collection,
   deleteDoc,
@@ -2560,5 +2561,62 @@ export async function cloudAddSubcategoriesAndItems(
     }
   }
 }
+
+/**
+ * Safely deletes untouched auto-seeded items/subcategories from the temporary separate
+ * HOOKAH FLAVOR department if v1 created them, without touching any user data or ordered items.
+ */
+export async function cloudCleanupAutoSeededHookahDepartment(
+  uid: string,
+  legacyDeptName: string,
+  itemIdsToDelete: string[],
+  subcatNamesToDelete: string[],
+  removeDepartmentEntry: boolean
+): Promise<void> {
+  if (itemIdsToDelete.length === 0 && subcatNamesToDelete.length === 0 && !removeDepartmentEntry) {
+    return;
+  }
+
+  await waitForPendingSeed(uid);
+
+  const ops: BatchOp[] = [];
+  const seenItemIds = new Set<string>();
+  for (const id of itemIdsToDelete) {
+    const safeId = sanitizeDocId(id, 'sku');
+    if (seenItemIds.has(safeId)) continue;
+    seenItemIds.add(safeId);
+    removeInFlightItem(uid, safeId);
+    ops.push((batch) => {
+      batch.delete(doc(db, 'stores', uid, 'items', safeId));
+    });
+  }
+
+  for (const subName of subcatNamesToDelete) {
+    const subId = makeSubcategoryDocId(legacyDeptName, subName);
+    ops.push((batch) => {
+      batch.delete(doc(db, 'stores', uid, 'subcategories', subId));
+    });
+  }
+
+  if (ops.length > 0) {
+    await commitChunkedOps(ops, `stores/${uid}`, MAX_ITEM_BATCH_OPS);
+  }
+
+  if (removeDepartmentEntry || subcatNamesToDelete.length > 0) {
+    const storeRef = doc(db, 'stores', uid);
+    try {
+      await runWriteWithSocketRecovery(() =>
+        updateDoc(storeRef, {
+          ...(removeDepartmentEntry ? { departments: arrayRemove(legacyDeptName) } : {}),
+          ...(subcatNamesToDelete.length > 0 ? { brands: arrayRemove(...subcatNamesToDelete) } : {}),
+          updatedAt: serverTimestamp(),
+        })
+      );
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `stores/${uid}`);
+    }
+  }
+}
+
 
 
