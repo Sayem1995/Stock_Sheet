@@ -581,8 +581,85 @@ export interface FilterSortOptions {
   sortDirection: SortDirection;
 }
 
+function normalizeSearchText(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/['’]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function splitAlphaDigit(token: string): string[] {
+  const parts = token.match(/[a-z]+|\d+/g);
+  return parts && parts.length > 1 ? parts : [token];
+}
+
+function singularizeToken(token: string): string {
+  if (token.length >= 5 && token.endsWith('ies')) {
+    return `${token.slice(0, -3)}y`;
+  }
+  if (token.length >= 4 && token.endsWith('es') && !token.endsWith('ees')) {
+    return token.slice(0, -2);
+  }
+  if (token.length >= 4 && token.endsWith('s') && !token.endsWith('ss')) {
+    return token.slice(0, -1);
+  }
+  return token;
+}
+
+export function matchesInventorySearch(
+  item: Pick<InventoryItem, 'fullName' | 'flavor' | 'brand' | 'department' | 'notes'>,
+  rawQuery: string
+): boolean {
+  const trimmed = rawQuery.trim();
+  if (!trimmed) return true;
+
+  const normQuery = normalizeSearchText(trimmed);
+  if (!normQuery) return true;
+
+  const rawHaystack = `${item.fullName} ${item.flavor} ${item.brand} ${item.department} ${item.notes ?? ''}`;
+  const normHaystack = normalizeSearchText(rawHaystack);
+  const compactHaystack = normHaystack.replace(/\s+/g, '');
+  const compactQuery = normQuery.replace(/\s+/g, '');
+
+  if (normHaystack.includes(normQuery) || (compactQuery.length >= 2 && compactHaystack.includes(compactQuery))) {
+    return true;
+  }
+
+  const tokens = normQuery.split(/\s+/).filter(Boolean);
+  for (const token of tokens) {
+    if (normHaystack.includes(token) || compactHaystack.includes(token)) {
+      continue;
+    }
+
+    const stem = singularizeToken(token);
+    if (stem !== token && (normHaystack.includes(stem) || compactHaystack.includes(stem))) {
+      continue;
+    }
+
+    const subParts = splitAlphaDigit(token);
+    if (
+      subParts.length > 1 &&
+      subParts.every((part) => {
+        const partStem = singularizeToken(part);
+        return (
+          normHaystack.includes(part) ||
+          compactHaystack.includes(part) ||
+          (partStem !== part && normHaystack.includes(partStem))
+        );
+      })
+    ) {
+      continue;
+    }
+
+    return false;
+  }
+
+  return true;
+}
+
 export function filterAndSortItems(items: InventoryItem[], options: FilterSortOptions): InventoryItem[] {
-  const query = options.searchQuery.trim().toLowerCase();
+  const query = options.searchQuery.trim();
   const deptFilter = options.departmentFilter ?? 'ALL';
 
   const filtered = items.filter((item) => {
@@ -606,12 +683,8 @@ export function filterAndSortItems(items: InventoryItem[], options: FilterSortOp
       if (status !== 'in_stock') return false;
     }
 
-    if (query) {
-      const haystack = `${item.fullName} ${item.flavor} ${item.brand} ${item.department} ${item.notes ?? ''}`.toLowerCase();
-      const tokens = query.split(/\s+/).filter(Boolean);
-      for (const token of tokens) {
-        if (!haystack.includes(token)) return false;
-      }
+    if (query && !matchesInventorySearch(item, query)) {
+      return false;
     }
 
     return true;

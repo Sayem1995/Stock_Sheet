@@ -17,7 +17,7 @@ import {
 } from '../data/hookahFlavorSeed';
 import type { InventoryItem } from '../types/inventory';
 import { getDepartmentTheme } from '../utils/departmentTheme';
-import { parseNonNegativeInt } from '../utils/inventory';
+import { matchesInventorySearch, parseNonNegativeInt } from '../utils/inventory';
 import { groupSubcategoriesBySection } from '../utils/subcategorySections';
 
 interface OrderCatalogGridProps {
@@ -146,6 +146,7 @@ export function OrderCatalogGrid({
   );
   const prevDepartmentRef = useRef<string>(selectedDepartment);
   const prevBrandRef = useRef<string>(selectedBrand);
+  const prevSearchQueryRef = useRef<string>(searchQuery);
   const frontBodyRef = useRef<HTMLDivElement>(null);
   const overlaySearchInputRef = useRef<HTMLInputElement>(null);
 
@@ -153,8 +154,10 @@ export function OrderCatalogGrid({
   useEffect(() => {
     const departmentChanged = prevDepartmentRef.current !== selectedDepartment;
     const brandChanged = prevBrandRef.current !== selectedBrand;
+    const searchChanged = prevSearchQueryRef.current !== searchQuery;
     prevDepartmentRef.current = selectedDepartment;
     prevBrandRef.current = selectedBrand;
+    prevSearchQueryRef.current = searchQuery;
     if (departmentChanged) {
       setSelectedSectionId('ALL');
     }
@@ -169,7 +172,9 @@ export function OrderCatalogGrid({
 
     if (isSearching) {
       setOpenCategory(firstCat.department);
-      setOpenSubcategoryKey(null);
+      if (searchChanged) {
+        setOpenSubcategoryKey(null);
+      }
       return;
     }
 
@@ -204,7 +209,7 @@ export function OrderCatalogGrid({
       const allSubs = categoryGroups.flatMap((c) => c.subcategories);
       return prev && allSubs.some((s) => s.key === prev) ? prev : null;
     });
-  }, [categoryGroups, selectedDepartment, selectedBrand, isSearching]);
+  }, [categoryGroups, selectedDepartment, selectedBrand, isSearching, searchQuery]);
 
   // Close the front product overlay cleanly on Escape (close card search first if open)
   useEffect(() => {
@@ -279,18 +284,24 @@ export function OrderCatalogGrid({
           <ShoppingBag className="w-5 h-5" aria-hidden="true" />
         </div>
         <p className="text-sm font-bold text-slate-900">
-          {emptyBrand
-            ? `No items in "${emptyBrand}" yet`
-            : emptyDept && !isSearching && !showOnlyOrdered
-              ? `No items in "${emptyDept}" yet`
-              : 'No items match your current filter'}
+          {isSearching
+            ? `No products matched "${searchQuery.trim()}"`
+            : emptyBrand
+              ? `No items in "${emptyBrand}" yet`
+              : emptyDept && !showOnlyOrdered
+                ? `No items in "${emptyDept}" yet`
+                : 'No items match your current filter'}
         </p>
         <p className="mt-1 text-xs text-slate-600 max-w-sm mx-auto">
-          {emptyBrand && emptyDept
-            ? 'Add your first item to this subcategory or switch back to all subcategories.'
-            : emptyDept && !isSearching && !showOnlyOrdered
-              ? 'Add your first product or create a subcategory from the sidebar.'
-              : 'Try clearing your search text or choosing another category.'}
+          {isSearching
+            ? showOnlyOrdered
+              ? 'You are currently filtering by In Order List. Tap Clear Filters to search all catalog products.'
+              : 'Try a different product name, brand, or flavor keyword.'
+            : emptyBrand && emptyDept
+              ? 'Add your first item to this subcategory or switch back to all subcategories.'
+              : emptyDept && !showOnlyOrdered
+                ? 'Add your first product or create a subcategory from the sidebar.'
+                : 'Try clearing your search text or choosing another category.'}
         </p>
         <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
           {emptyDept && !isSearching && !showOnlyOrdered && (
@@ -557,12 +568,9 @@ export function OrderCatalogGrid({
         ? (hookahBuckets.get(effectiveHookahTab) ?? [])
         : activeSubcategoryGroup.items;
 
-    const trimmedOverlaySearch = isBodyOilsTab ? overlaySearchQuery.trim().toLowerCase() : '';
+    const trimmedOverlaySearch = isBodyOilsTab ? overlaySearchQuery.trim() : '';
     const filteredOverlayItems = trimmedOverlaySearch
-      ? baseOverlayItems.filter((item) => {
-          const haystack = `${item.flavor} ${item.fullName} ${item.notes ?? ''}`.toLowerCase();
-          return haystack.includes(trimmedOverlaySearch);
-        })
+      ? baseOverlayItems.filter((item) => matchesInventorySearch(item, trimmedOverlaySearch))
       : baseOverlayItems;
 
     return (
@@ -693,7 +701,16 @@ export function OrderCatalogGrid({
             )}
 
             {isBodyOilsTab && overlaySearchOpen && (
-              <div className="relative">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  overlaySearchInputRef.current?.blur();
+                  if (frontBodyRef.current) {
+                    frontBodyRef.current.scrollTop = 0;
+                  }
+                }}
+                className="relative"
+              >
                 <Search
                   className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
                   aria-hidden="true"
@@ -727,7 +744,7 @@ export function OrderCatalogGrid({
                     <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" aria-hidden="true" />
                   </button>
                 )}
-              </div>
+              </form>
             )}
           </div>
 

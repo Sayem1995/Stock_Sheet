@@ -128,6 +128,9 @@ export default function App() {
   const [showOnlyOrdered, setShowOnlyOrdered] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [poNote, setPoNote] = useState('');
+  const mainSearchInputRef = useRef<HTMLInputElement>(null);
+  const searchResultsAnchorRef = useRef<HTMLDivElement>(null);
+  const isMainSearching = searchQuery.trim().length > 0;
 
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [itemModalOpen, setItemModalOpen] = useState(false);
@@ -1382,32 +1385,65 @@ export default function App() {
                 <div className="flex-1 min-w-0 p-3.5 sm:p-5 pb-24 lg:pb-20 space-y-4">
                   {/* Frosted Glass Search + Filter + Export Toolbar */}
                   <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
-                    <div className="relative flex-1 min-w-0">
-                      <Search
-                        className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
-                        aria-hidden="true"
-                      />
-                      <input
-                        type="search"
-                        enterKeyHint="search"
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder="Search all products, brands, or flavors..."
-                        aria-label="Search all products to order"
-                        className="w-full pl-10 pr-9 min-h-[44px] sm:min-h-[38px] text-base sm:text-sm ios-glass-input rounded-2xl text-slate-900 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                      />
-                      {searchQuery && (
-                        <button
-                          type="button"
-                          data-glass="plain"
-                          onClick={() => setSearchQuery('')}
-                          aria-label="Clear search query"
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-800"
-                        >
-                          <X className="w-4 h-4" />
-                        </button>
-                      )}
-                    </div>
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!searchQuery.trim()) {
+                          mainSearchInputRef.current?.focus();
+                          return;
+                        }
+                        if (showOnlyOrdered && visibleItems.length === 0) {
+                          setShowOnlyOrdered(false);
+                        }
+                        mainSearchInputRef.current?.blur();
+                        window.requestAnimationFrame(() => {
+                          searchResultsAnchorRef.current?.scrollIntoView({
+                            behavior: 'smooth',
+                            block: 'start',
+                          });
+                        });
+                      }}
+                      className="flex items-center gap-2 flex-1 min-w-0"
+                    >
+                      <div className="relative flex-1 min-w-0">
+                        <Search
+                          className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                          aria-hidden="true"
+                        />
+                        <input
+                          ref={mainSearchInputRef}
+                          type="search"
+                          enterKeyHint="search"
+                          value={searchQuery}
+                          onChange={(e) => setSearchQuery(e.target.value)}
+                          placeholder="Search all products, brands, or flavors..."
+                          aria-label="Search all products to order"
+                          className="w-full pl-10 pr-9 min-h-[44px] sm:min-h-[38px] text-base sm:text-sm ios-glass-input rounded-2xl text-slate-900 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                        {searchQuery && (
+                          <button
+                            type="button"
+                            data-glass="plain"
+                            onClick={() => {
+                              setSearchQuery('');
+                              mainSearchInputRef.current?.focus();
+                            }}
+                            aria-label="Clear search query"
+                            className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 inline-flex items-center justify-center text-slate-500 hover:text-slate-800 rounded-lg"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                      <button
+                        type="submit"
+                        aria-label="Search all products"
+                        className="inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[44px] sm:min-h-[38px] text-xs font-semibold text-white bg-indigo-600/95 hover:bg-indigo-700 rounded-2xl shadow-sm ring-1 ring-white/25 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                      >
+                        <Search className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>Search</span>
+                      </button>
+                    </form>
 
                     <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 shrink-0">
                       <div
@@ -1467,39 +1503,43 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* Compact Side-by-Side Equal-Size Category Buttons */}
-                  <CatalogFilterDropdowns
-                    departments={state.departments}
-                    selectedDepartment={selectedDepartment}
-                    onSelectDepartment={handleSelectDepartment}
-                  />
+                  {/* Compact Side-by-Side Equal-Size Category Buttons (collapsed while searching so results appear immediately at the top) */}
+                  {!isMainSearching && (
+                    <CatalogFilterDropdowns
+                      departments={state.departments}
+                      selectedDepartment={selectedDepartment}
+                      onSelectDepartment={handleSelectDepartment}
+                    />
+                  )}
 
-                  <OrderCatalogGrid
-                    items={visibleItems}
-                    departments={state.departments}
-                    customSubcategories={state.customSubcategories}
-                    selectedDepartment={selectedDepartment}
-                    selectedBrand={selectedBrand}
-                    searchQuery={searchQuery}
-                    showOnlyOrdered={showOnlyOrdered}
-                    onUpdateOrderQty={handleUpdateOrderQty}
-                    onEditItem={(item) => {
-                      setEditingItem(item);
-                      setItemModalPreset(null);
-                      setItemModalOpen(true);
-                    }}
-                    onDeleteItem={(item) => setConfirmDialog({ type: 'delete_item', item })}
-                    onQuickAddInGroup={(dept, brand) => {
-                      setEditingItem(null);
-                      setItemModalPreset({ department: dept, brand });
-                      setItemModalOpen(true);
-                    }}
-                    onResetFilters={() => {
-                      setSearchQuery('');
-                      setShowOnlyOrdered(false);
-                      setSelectedBrand('ALL');
-                    }}
-                  />
+                  <div ref={searchResultsAnchorRef} className="scroll-mt-16 space-y-3">
+                    <OrderCatalogGrid
+                      items={visibleItems}
+                      departments={state.departments}
+                      customSubcategories={state.customSubcategories}
+                      selectedDepartment={selectedDepartment}
+                      selectedBrand={selectedBrand}
+                      searchQuery={searchQuery}
+                      showOnlyOrdered={showOnlyOrdered}
+                      onUpdateOrderQty={handleUpdateOrderQty}
+                      onEditItem={(item) => {
+                        setEditingItem(item);
+                        setItemModalPreset(null);
+                        setItemModalOpen(true);
+                      }}
+                      onDeleteItem={(item) => setConfirmDialog({ type: 'delete_item', item })}
+                      onQuickAddInGroup={(dept, brand) => {
+                        setEditingItem(null);
+                        setItemModalPreset({ department: dept, brand });
+                        setItemModalOpen(true);
+                      }}
+                      onResetFilters={() => {
+                        setSearchQuery('');
+                        setShowOnlyOrdered(false);
+                        setSelectedBrand('ALL');
+                      }}
+                    />
+                  </div>
                 </div>
 
                 <OrderRail
@@ -1585,6 +1625,7 @@ export default function App() {
           setActiveView('inventory');
           setSelectedDepartment(dept);
           setSelectedBrand(subcat || 'ALL');
+          setSearchQuery('');
         }}
         onOpenOrderList={() => setActiveView('orders')}
       />

@@ -111,6 +111,7 @@ export function VoiceAssistantModal({
 
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const resultsContainerRef = useRef<HTMLDivElement | null>(null);
   const finalTranscriptRef = useRef('');
   const shouldParseOnEndRef = useRef(false);
 
@@ -248,6 +249,7 @@ export function VoiceAssistantModal({
       setUnmatchedTerms(unmatched);
 
       if (verifiedExact.length === 0 && verifiedSuggestions.length === 0) {
+        setSelectableMatches([]);
         if (unmatched.length === 0) {
           setError('No matching product was found in your catalog.');
         }
@@ -601,7 +603,15 @@ export function VoiceAssistantModal({
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              void runSearchOrVoiceCommand(transcript, 'typed');
+              searchInputRef.current?.blur();
+              void runSearchOrVoiceCommand(transcript, 'typed').then(() => {
+                window.requestAnimationFrame(() => {
+                  resultsContainerRef.current?.scrollIntoView({
+                    behavior: 'smooth',
+                    block: 'nearest',
+                  });
+                });
+              });
             }}
             className="space-y-2"
           >
@@ -764,6 +774,7 @@ export function VoiceAssistantModal({
             </div>
           )}
 
+          <div ref={resultsContainerRef} className="space-y-3">
           {/* Error Banner */}
           {error && (
             <div
@@ -1082,6 +1093,7 @@ export function VoiceAssistantModal({
               )}
             </section>
           )}
+          </div>
         </div>
       </div>
     </div>

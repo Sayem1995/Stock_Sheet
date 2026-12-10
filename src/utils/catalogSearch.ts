@@ -113,6 +113,24 @@ function isWithinOneEdit(a: string, b: string): boolean {
   return edits <= 1;
 }
 
+function singularizeToken(token: string): string {
+  if (token.length >= 5 && token.endsWith('ies')) {
+    return `${token.slice(0, -3)}y`;
+  }
+  if (token.length >= 4 && token.endsWith('es') && !token.endsWith('ees')) {
+    return token.slice(0, -2);
+  }
+  if (token.length >= 4 && token.endsWith('s') && !token.endsWith('ss')) {
+    return token.slice(0, -1);
+  }
+  return token;
+}
+
+function splitAlphaDigit(token: string): string[] {
+  const parts = token.match(/[a-z]+|\d+/g);
+  return parts && parts.length > 1 ? parts : [token];
+}
+
 function scoreCatalogItem(
   item: InventoryItem,
   normQuery: string,
@@ -124,7 +142,10 @@ function scoreCatalogItem(
   const normFlavor = normalizeText(item.flavor);
   const normBrand = normalizeText(item.brand);
   const normDept = normalizeText(item.department);
-  const combined = `${normBrand} ${normFlavor} ${normFull} ${normDept}`;
+  const normNotes = normalizeText(item.notes ?? '');
+  const combined = `${normBrand} ${normFlavor} ${normFull} ${normDept} ${normNotes}`.trim();
+  const compactCombined = combined.replace(/\s+/g, '');
+  const compactQuery = normQuery.replace(/\s+/g, '');
   const combinedTokens = combined.split(/\s+/).filter(Boolean);
 
   if (normFull === normQuery) return 1000;
@@ -138,20 +159,29 @@ function scoreCatalogItem(
   else if (normBrand.startsWith(normQuery)) score += 250;
   else if (normFull.includes(normQuery)) score += 220;
   else if (normBrand.includes(normQuery) || normFlavor.includes(normQuery)) score += 190;
+  else if (compactQuery.length >= 3 && compactCombined.includes(compactQuery)) score += 180;
   else if (normDept.includes(normQuery)) score += 120;
+
+  const expandedTokens = queryTokens.flatMap((t) => splitAlphaDigit(t));
+  const tokensToScore = expandedTokens.length > queryTokens.length ? expandedTokens : queryTokens;
 
   let matchedTokens = 0;
   let exactTokenHits = 0;
 
-  for (const qt of queryTokens) {
+  for (const qt of tokensToScore) {
+    const stem = singularizeToken(qt);
     if (combinedTokens.includes(qt)) {
       matchedTokens++;
       exactTokenHits++;
       score += 70;
-    } else if (combinedTokens.some((ct) => ct.startsWith(qt))) {
+    } else if (stem !== qt && combinedTokens.includes(stem)) {
+      matchedTokens++;
+      exactTokenHits++;
+      score += 65;
+    } else if (combinedTokens.some((ct) => ct.startsWith(qt) || (stem !== qt && ct.startsWith(stem)))) {
       matchedTokens++;
       score += 55;
-    } else if (combined.includes(qt)) {
+    } else if (combined.includes(qt) || compactCombined.includes(qt) || (stem !== qt && combined.includes(stem))) {
       matchedTokens++;
       score += 42;
     } else if (qt.length >= 4 && combinedTokens.some((ct) => ct.length >= 4 && isWithinOneEdit(qt, ct))) {
@@ -163,11 +193,11 @@ function scoreCatalogItem(
   if (matchedTokens === 0) return 0;
 
   // All tokens matched -> strong boost
-  if (matchedTokens === queryTokens.length) {
+  if (matchedTokens === tokensToScore.length) {
     score += 240 + exactTokenHits * 15;
-  } else if (queryTokens.length >= 2) {
+  } else if (tokensToScore.length >= 2) {
     // Require at least half the tokens to match for multi-word queries unless substring already hit
-    const ratio = matchedTokens / queryTokens.length;
+    const ratio = matchedTokens / tokensToScore.length;
     if (ratio < 0.5 && score < 120) return 0;
     score = Math.round(score * ratio);
   }
@@ -215,7 +245,10 @@ export function searchCatalogLocal(
   return scored.slice(0, maxResults).map((entry) => toMatchedItem(entry.item, 1));
 }
 
-function extractClauseQuantityAndQuery(clause: string): {
+function extractClauseQuantityAndQuery(
+  clause: string,
+  catalogItems: InventoryItem[]
+): {
   quantity: number;
   productQuery: string;
   hasExplicitQty: boolean;
@@ -240,13 +273,33 @@ function extractClauseQuantityAndQuery(clause: string): {
     }
   } else {
     // Leading number word: "two Backwoods", "three Gatorade"
-    const leadingWord = text.match(/^([a-z]+)\s+(?:units?\b|boxes?\b|packs?\b|cases?\b|of\b\s*)?(.+)$/i);
-    if (leadingWord) {
-      const wordVal = NUMBER_WORDS[leadingWord[1].toLowerCase()];
-      if (wordVal && leadingWord[2].trim()) {
+    // Avoid misparsing real product names like "Two Apples" as a quantity unless an order verb
+    // or explicit unit word is present, or the unstripped phrase has no direct catalog match.
+    const leadingWordWithUnit = text.match(/^([a-z]+)\s+(?:units?\b|boxes?\b|packs?\b|cases?\b|of\b)\s*(.+)$/i);
+    const leadingWordPlain = text.match(/^([a-z]+)\s+(.+)$/i);
+    if (leadingWordWithUnit) {
+      const wordVal = NUMBER_WORDS[leadingWordWithUnit[1].toLowerCase()];
+      if (wordVal && leadingWordWithUnit[2].trim()) {
         quantity = wordVal;
         hasExplicitQty = true;
-        text = leadingWord[2].trim();
+        text = leadingWordWithUnit[2].trim();
+      }
+    } else if (leadingWordPlain) {
+      const wordVal = NUMBER_WORDS[leadingWordPlain[1].toLowerCase()];
+      if (wordVal && leadingWordPlain[2].trim()) {
+        const directNorm = normalizeText(text);
+        const directMatchExists =
+          !hasOrderVerb &&
+          catalogItems.some((item) => {
+            const full = normalizeText(item.fullName);
+            const flav = normalizeText(item.flavor);
+            return full.includes(directNorm) || flav.includes(directNorm);
+          });
+        if (!directMatchExists) {
+          quantity = wordVal;
+          hasExplicitQty = true;
+          text = leadingWordPlain[2].trim();
+        }
       }
     }
   }
@@ -298,10 +351,12 @@ export function parseLocalVoiceOrCommand(
   const suggestions: LocalMatchedOrderItem[] = [];
   const unmatched: string[] = [];
   const seenIds = new Set<string>();
+  let anyExplicitQty = false;
 
   for (const clause of clauses) {
     const { quantity, productQuery, hasExplicitQty, hasOrderVerb } =
-      extractClauseQuantityAndQuery(clause);
+      extractClauseQuantityAndQuery(clause, catalogItems);
+    if (hasExplicitQty) anyExplicitQty = true;
 
     const rawTokens = tokenize(productQuery);
     const filteredTokens = rawTokens.filter((t) => !FILLER_WORDS.has(t));
@@ -361,6 +416,6 @@ export function parseLocalVoiceOrCommand(
     exactMatches,
     suggestions,
     unmatched,
-    isOrderCommand: isOrderCommand || clauses.some((c) => extractClauseQuantityAndQuery(c).hasExplicitQty),
+    isOrderCommand: isOrderCommand || anyExplicitQty,
   };
 }
