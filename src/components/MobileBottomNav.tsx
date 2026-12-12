@@ -203,10 +203,10 @@ export function MobileBottomNav({
   const scaleY = isShuffling ? 1.24 - velocityStretch * 0.08 : 1;
 
   return (
-    <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 pointer-events-none">
+    <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 px-4 pb-[max(0.625rem,env(safe-area-inset-bottom))] pt-1.5 pointer-events-none">
       <nav
         aria-label="Mobile navigation"
-        className="pointer-events-auto max-w-sm mx-auto liquid-glass-dock rounded-full p-1.5 overflow-visible"
+        className="pointer-events-auto max-w-[276px] mx-auto liquid-glass-dock rounded-full p-1 overflow-visible"
       >
         <div
           ref={trackRef}
@@ -251,7 +251,7 @@ export function MobileBottomNav({
                 }}
                 aria-current={isSelected ? 'page' : undefined}
                 aria-label={item.id === 'search' ? 'Search all products' : item.label}
-                className={`relative z-10 min-h-[52px] px-1 flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold rounded-full transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                className={`relative z-10 min-h-[44px] px-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold rounded-full transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
                   proximity > 0.55 ? item.activeColor : 'text-slate-900/80'
                 }`}
               >
@@ -266,7 +266,7 @@ export function MobileBottomNav({
                 >
                   {item.id === 'inventory' && (
                     <LayoutGrid
-                      className="w-[21px] h-[21px]"
+                      className="w-[18px] h-[18px]"
                       strokeWidth={proximity > 0.55 ? 2.4 : 2}
                       aria-hidden="true"
                     />
@@ -274,12 +274,12 @@ export function MobileBottomNav({
                   {item.id === 'orders' && (
                     <span className="relative inline-flex items-center justify-center">
                       <ClipboardList
-                        className="w-[21px] h-[21px]"
+                        className="w-[18px] h-[18px]"
                         strokeWidth={proximity > 0.55 ? 2.4 : 2}
                         aria-hidden="true"
                       />
                       {totalOrderUnits > 0 && (
-                        <span className="absolute -top-1.5 -right-3.5 min-w-[18px] h-[16px] px-1 rounded-full bg-rose-600/95 text-white font-mono text-[10px] font-bold tabular-nums flex items-center justify-center shadow-xs ring-1 ring-white/85">
+                        <span className="absolute -top-1.5 -right-3.5 min-w-[16px] h-[15px] px-1 rounded-full bg-rose-600/95 text-white font-mono text-[9px] font-bold tabular-nums flex items-center justify-center shadow-xs ring-1 ring-white/85">
                           {totalOrderUnits}
                         </span>
                       )}
@@ -287,7 +287,7 @@ export function MobileBottomNav({
                   )}
                   {item.id === 'search' && (
                     <Search
-                      className="w-[21px] h-[21px]"
+                      className="w-[18px] h-[18px]"
                       strokeWidth={proximity > 0.55 ? 2.4 : 2.1}
                       aria-hidden="true"
                     />
