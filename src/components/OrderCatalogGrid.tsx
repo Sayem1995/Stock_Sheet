@@ -19,6 +19,7 @@ import type { InventoryItem } from '../types/inventory';
 import { getDepartmentTheme } from '../utils/departmentTheme';
 import { matchesInventorySearch, parseNonNegativeInt } from '../utils/inventory';
 import { groupSubcategoriesBySection } from '../utils/subcategorySections';
+import { LiquidGlassTabs } from './LiquidGlassTabs';
 
 interface OrderCatalogGridProps {
   items: InventoryItem[];
@@ -653,51 +654,29 @@ export function OrderCatalogGrid({
               </div>
             </div>
 
-            {isHookahFlavorGroup && activeSubcategoryGroup.items.length > 0 && (
-              <div
-                role="tablist"
-                aria-label="Hookah flavor brand and size sections"
-                className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1.5 liquid-glass-segmented rounded-3xl sm:rounded-full"
-              >
-                {hookahTabs.map((tabName) => {
+            {isHookahFlavorGroup && activeSubcategoryGroup.items.length > 0 && effectiveHookahTab && (
+              <LiquidGlassTabs
+                ariaLabel="Hookah flavor brand and size sections"
+                activeId={effectiveHookahTab}
+                onSelect={(tabName) => {
+                  setActiveHookahSubgroup(tabName);
+                  if (frontBodyRef.current) {
+                    frontBodyRef.current.scrollTop = 0;
+                  }
+                }}
+                className="rounded-3xl sm:rounded-full"
+                columnsClass="grid grid-cols-2 sm:grid-cols-4 gap-1"
+                options={hookahTabs.map((tabName) => {
                   const tabItems = hookahBuckets.get(tabName) ?? [];
-                  const isActiveTab = effectiveHookahTab === tabName;
                   const orderedCount = tabItems.reduce((sum, i) => sum + (i.orderQty > 0 ? 1 : 0), 0);
-                  return (
-                    <button
-                      key={tabName}
-                      type="button"
-                      role="tab"
-                      data-glass={isActiveTab ? undefined : 'plain'}
-                      aria-selected={isActiveTab}
-                      onClick={() => {
-                        setActiveHookahSubgroup(tabName);
-                        if (frontBodyRef.current) {
-                          frontBodyRef.current.scrollTop = 0;
-                        }
-                      }}
-                      className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[36px] sm:min-h-[34px] text-xs font-semibold rounded-full transition-all whitespace-nowrap ${
-                        isActiveTab
-                          ? `${theme.solidBg} ${theme.solidText}`
-                          : 'text-slate-800 hover:text-slate-950 hover:bg-white/40'
-                      }`}
-                    >
-                      <span className="truncate">{tabName}</span>
-                      {orderedCount > 0 && (
-                        <span
-                          className={`text-[10px] font-mono font-bold tabular-nums px-1.5 py-0.5 rounded-full shrink-0 ${
-                            isActiveTab
-                              ? 'bg-white/25 text-white'
-                              : `${theme.softBg} ${theme.accentText}`
-                          }`}
-                        >
-                          {orderedCount}
-                        </span>
-                      )}
-                    </button>
-                  );
+                  return {
+                    id: tabName,
+                    label: tabName,
+                    badgeCount: orderedCount,
+                    activeTextClass: theme.softText,
+                  };
                 })}
-              </div>
+              />
             )}
 
             {isBodyOilsTab && overlaySearchOpen && (
@@ -899,46 +878,22 @@ export function OrderCatalogGrid({
     return (
       <div className="space-y-4">
         {showSectionTabs && sections.length > 1 && (
-          <div
-            role="tablist"
-            aria-label={`${cat.department} sections`}
-            className="inline-flex flex-wrap items-center gap-1 p-1.5 liquid-glass-segmented rounded-3xl sm:rounded-full"
-          >
-            <button
-              type="button"
-              role="tab"
-              data-glass={activeSectionId === 'ALL' ? undefined : 'plain'}
-              aria-selected={activeSectionId === 'ALL'}
-              onClick={() => setSelectedSectionId('ALL')}
-              className={`px-3.5 min-h-[34px] sm:min-h-[32px] text-xs font-semibold rounded-full transition-all whitespace-nowrap ${
-                activeSectionId === 'ALL'
-                  ? `${theme.solidBg} ${theme.solidText}`
-                  : 'text-slate-800 hover:text-slate-950 hover:bg-white/40'
-              }`}
-            >
-              All Sections
-            </button>
-            {sections.map((section) => {
-              const isSelected = activeSectionId === section.id;
-              return (
-                <button
-                  key={section.id}
-                  type="button"
-                  role="tab"
-                  data-glass={isSelected ? undefined : 'plain'}
-                  aria-selected={isSelected}
-                  onClick={() => setSelectedSectionId(section.id)}
-                  className={`px-3.5 min-h-[34px] sm:min-h-[32px] text-xs font-semibold rounded-full transition-all whitespace-nowrap ${
-                    isSelected
-                      ? `${theme.solidBg} ${theme.solidText}`
-                      : 'text-slate-800 hover:text-slate-950 hover:bg-white/40'
-                  }`}
-                >
-                  {section.label}
-                </button>
-              );
-            })}
-          </div>
+          <LiquidGlassTabs
+            ariaLabel={`${cat.department} sections`}
+            activeId={activeSectionId}
+            onSelect={(id) => setSelectedSectionId(id)}
+            compact
+            className="inline-block rounded-3xl sm:rounded-full"
+            columnsClass="inline-flex flex-wrap items-center gap-1"
+            options={[
+              { id: 'ALL', label: 'All Sections', activeTextClass: theme.softText },
+              ...sections.map((section) => ({
+                id: section.id,
+                label: section.label,
+                activeTextClass: theme.softText,
+              })),
+            ]}
+          />
         )}
 
         <div className="space-y-5">

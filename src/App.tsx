@@ -6,6 +6,7 @@ import { ConfirmModal } from './components/ConfirmModal';
 import { FloatingOrderSummary } from './components/FloatingOrderSummary';
 import { ImportCsvModal } from './components/ImportCsvModal';
 import { ItemModal } from './components/ItemModal';
+import { LiquidGlassTabs } from './components/LiquidGlassTabs';
 import { ManageDepartmentsModal } from './components/ManageDepartmentsModal';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { NeedToOrderView } from './components/NeedToOrderView';
@@ -1446,40 +1447,22 @@ export default function App() {
                     </form>
 
                     <div className="flex flex-wrap items-center justify-between sm:justify-end gap-2 shrink-0">
-                      <div
-                        role="tablist"
-                        aria-label="Filter catalog items"
-                        className="inline-flex items-center p-1 liquid-glass-segmented rounded-full"
-                      >
-                        <button
-                          type="button"
-                          role="tab"
-                          data-glass="plain"
-                          aria-selected={!showOnlyOrdered}
-                          onClick={() => setShowOnlyOrdered(false)}
-                          className={`px-3.5 min-h-[34px] sm:min-h-[30px] text-xs font-semibold rounded-full transition-all whitespace-nowrap ${
-                            !showOnlyOrdered
-                              ? 'liquid-glass-dock-active text-slate-950'
-                              : 'text-slate-700 hover:text-slate-950'
-                          }`}
-                        >
-                          All Items
-                        </button>
-                        <button
-                          type="button"
-                          role="tab"
-                          data-glass="plain"
-                          aria-selected={showOnlyOrdered}
-                          onClick={() => setShowOnlyOrdered(true)}
-                          className={`px-3.5 min-h-[34px] sm:min-h-[30px] text-xs font-semibold rounded-full transition-all whitespace-nowrap ${
-                            showOnlyOrdered
-                              ? 'liquid-glass-dock-active text-rose-700'
-                              : 'text-slate-700 hover:text-slate-950'
-                          }`}
-                        >
-                          In Order List
-                        </button>
-                      </div>
+                      <LiquidGlassTabs
+                        ariaLabel="Filter catalog items"
+                        activeId={showOnlyOrdered ? 'ordered' : 'all'}
+                        onSelect={(id) => setShowOnlyOrdered(id === 'ordered')}
+                        compact
+                        className="rounded-full"
+                        columnsClass="inline-flex items-center"
+                        options={[
+                          { id: 'all', label: 'All Items', activeTextClass: 'text-slate-950' },
+                          {
+                            id: 'ordered',
+                            label: 'In Order List',
+                            activeTextClass: 'text-rose-700',
+                          },
+                        ]}
+                      />
 
                       <div className="hidden sm:flex items-center gap-1.5">
                         <button
