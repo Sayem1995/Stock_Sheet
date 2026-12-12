@@ -1382,8 +1382,8 @@ export default function App() {
           <main id="main-content" className="flex-1 min-w-0 flex">
             {activeView === 'inventory' && (
               <>
-                <div className="flex-1 min-w-0 p-3.5 sm:p-5 pb-24 lg:pb-20 space-y-4">
-                  {/* Frosted Glass Search + Filter + Export Toolbar */}
+                <div className="flex-1 min-w-0 p-3.5 sm:p-5 pb-32 lg:pb-20 space-y-4">
+                  {/* Liquid Glass Search + Filter + Export Toolbar */}
                   <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
                     <form
                       onSubmit={(e) => {
@@ -1407,7 +1407,7 @@ export default function App() {
                     >
                       <div className="relative flex-1 min-w-0">
                         <Search
-                          className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                          className="w-4 h-4 text-slate-500 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none"
                           aria-hidden="true"
                         />
                         <input
@@ -1418,7 +1418,7 @@ export default function App() {
                           onChange={(e) => setSearchQuery(e.target.value)}
                           placeholder="Search all products, brands, or flavors..."
                           aria-label="Search all products to order"
-                          className="w-full pl-10 pr-9 min-h-[44px] sm:min-h-[38px] text-base sm:text-sm ios-glass-input rounded-2xl text-slate-900 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                          className="w-full pl-10 pr-9 min-h-[44px] sm:min-h-[40px] text-base sm:text-sm ios-glass-input rounded-full text-slate-900 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                         />
                         {searchQuery && (
                           <button
@@ -1429,7 +1429,7 @@ export default function App() {
                               mainSearchInputRef.current?.focus();
                             }}
                             aria-label="Clear search query"
-                            className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 inline-flex items-center justify-center text-slate-500 hover:text-slate-800 rounded-lg"
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 w-7 h-7 inline-flex items-center justify-center text-slate-500 hover:text-slate-800 rounded-full"
                           >
                             <X className="w-4 h-4" />
                           </button>
@@ -1438,7 +1438,7 @@ export default function App() {
                       <button
                         type="submit"
                         aria-label="Search all products"
-                        className="inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[44px] sm:min-h-[38px] text-xs font-semibold text-white bg-indigo-600/95 hover:bg-indigo-700 rounded-2xl shadow-sm ring-1 ring-white/25 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                        className="inline-flex items-center justify-center gap-1.5 px-4 min-h-[44px] sm:min-h-[40px] text-xs font-semibold text-white bg-indigo-600/86 hover:bg-indigo-700/95 rounded-full ring-1 ring-white/40 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                       >
                         <Search className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                         <span>Search</span>
@@ -1449,18 +1449,18 @@ export default function App() {
                       <div
                         role="tablist"
                         aria-label="Filter catalog items"
-                        className="inline-flex items-center p-1 bg-white/45 backdrop-blur-xl border border-white/80 rounded-2xl shadow-xs"
+                        className="inline-flex items-center p-1 liquid-glass-segmented rounded-full"
                       >
                         <button
                           type="button"
                           role="tab"
-                          data-glass={!showOnlyOrdered ? undefined : 'plain'}
+                          data-glass="plain"
                           aria-selected={!showOnlyOrdered}
                           onClick={() => setShowOnlyOrdered(false)}
-                          className={`px-3 min-h-[34px] sm:min-h-[30px] text-xs font-semibold rounded-xl transition-all whitespace-nowrap ${
+                          className={`px-3.5 min-h-[34px] sm:min-h-[30px] text-xs font-semibold rounded-full transition-all whitespace-nowrap ${
                             !showOnlyOrdered
-                              ? 'bg-white/80 text-slate-900'
-                              : 'text-slate-600 hover:text-slate-950'
+                              ? 'liquid-glass-dock-active text-slate-950'
+                              : 'text-slate-700 hover:text-slate-950'
                           }`}
                         >
                           All Items
@@ -1468,13 +1468,13 @@ export default function App() {
                         <button
                           type="button"
                           role="tab"
-                          data-glass={showOnlyOrdered ? undefined : 'plain'}
+                          data-glass="plain"
                           aria-selected={showOnlyOrdered}
                           onClick={() => setShowOnlyOrdered(true)}
-                          className={`px-3 min-h-[34px] sm:min-h-[30px] text-xs font-semibold rounded-xl transition-all whitespace-nowrap ${
+                          className={`px-3.5 min-h-[34px] sm:min-h-[30px] text-xs font-semibold rounded-full transition-all whitespace-nowrap ${
                             showOnlyOrdered
-                              ? 'bg-white/80 text-rose-700'
-                              : 'text-slate-600 hover:text-slate-950'
+                              ? 'liquid-glass-dock-active text-rose-700'
+                              : 'text-slate-700 hover:text-slate-950'
                           }`}
                         >
                           In Order List
@@ -1485,7 +1485,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => handleExportCsv('order_only', selectedDepartment)}
-                          className="inline-flex items-center gap-1.5 px-3 min-h-[38px] text-xs font-semibold text-slate-700 bg-white/75 hover:bg-white border border-white/85 rounded-2xl shadow-xs transition-colors whitespace-nowrap"
+                          className="inline-flex items-center gap-1.5 px-3.5 min-h-[40px] text-xs font-semibold text-slate-800 liquid-glass-btn border rounded-full transition-colors whitespace-nowrap"
                         >
                           <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                           <span>Order CSV</span>
@@ -1494,7 +1494,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={handleExportWorkbook}
-                          className="inline-flex items-center gap-1.5 px-3 min-h-[38px] text-xs font-semibold text-emerald-900 bg-emerald-100/75 hover:bg-emerald-100 border border-white/85 rounded-2xl shadow-xs transition-colors whitespace-nowrap"
+                          className="inline-flex items-center gap-1.5 px-3.5 min-h-[40px] text-xs font-semibold text-emerald-950 bg-emerald-200/45 hover:bg-emerald-200/65 border border-white/80 rounded-full transition-colors whitespace-nowrap"
                         >
                           <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                           <span>Export .xlsx</span>
@@ -1598,6 +1598,13 @@ export default function App() {
         activeView={activeView}
         totalOrderUnits={totalOrderUnits}
         onSelectView={setActiveView}
+        onQuickSearch={() => {
+          setActiveView('inventory');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+          window.setTimeout(() => {
+            mainSearchInputRef.current?.focus();
+          }, 120);
+        }}
       />
 
       <ItemModal

@@ -371,12 +371,12 @@ export function OrderCatalogGrid({
           </button>
 
           {/* Edit & Delete Icon Controls */}
-          <div className="flex items-center gap-0.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
               onClick={() => onEditItem(item)}
               aria-label={`Edit ${item.fullName}`}
-              className="w-9 h-9 sm:w-7 sm:h-7 inline-flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-950 hover:bg-slate-100/80 transition-colors"
+              className="w-9 h-9 sm:w-7 sm:h-7 inline-flex items-center justify-center rounded-full liquid-glass-btn border text-slate-600 hover:text-slate-950 transition-colors"
             >
               <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
@@ -384,7 +384,7 @@ export function OrderCatalogGrid({
               type="button"
               onClick={() => onDeleteItem(item)}
               aria-label={`Delete ${item.fullName}`}
-              className="w-9 h-9 sm:w-7 sm:h-7 inline-flex items-center justify-center rounded-xl text-slate-500 hover:text-rose-700 hover:bg-rose-50/80 transition-colors"
+              className="w-9 h-9 sm:w-7 sm:h-7 inline-flex items-center justify-center rounded-full liquid-glass-btn border text-slate-600 hover:text-rose-700 transition-colors"
             >
               <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
@@ -399,7 +399,7 @@ export function OrderCatalogGrid({
                 type="button"
                 onClick={() => onUpdateOrderQty(item.id, Math.max(0, item.orderQty - 1))}
                 aria-label={`Decrease order quantity for ${item.fullName}`}
-                className="w-10 h-10 sm:w-8 sm:h-8 inline-flex items-center justify-center rounded-xl bg-white border border-slate-200/90 text-slate-700 hover:bg-slate-50 shadow-xs active:scale-95 transition-transform"
+                className="w-10 h-10 sm:w-8 sm:h-8 inline-flex items-center justify-center rounded-full liquid-glass-btn border text-slate-800 active:scale-95 transition-transform"
               >
                 <Minus className="w-4 h-4 sm:w-3.5 sm:h-3.5" aria-hidden="true" />
               </button>
@@ -413,14 +413,14 @@ export function OrderCatalogGrid({
                   onUpdateOrderQty(item.id, parseNonNegativeInt(e.target.value))
                 }
                 aria-label={`Order quantity for ${item.fullName}`}
-                className={`w-14 h-10 sm:w-12 sm:h-8 text-center font-mono text-sm sm:text-xs font-bold tabular-nums rounded-xl border bg-white ${theme.activeCardBorder} text-slate-900 focus:outline-none focus:ring-2 ${theme.focusRing}`}
+                className={`w-14 h-10 sm:w-12 sm:h-8 text-center font-mono text-sm sm:text-xs font-bold tabular-nums rounded-full border ios-glass-input ${theme.activeCardBorder} text-slate-900 focus:outline-none focus:ring-2 ${theme.focusRing}`}
               />
 
               <button
                 type="button"
                 onClick={() => onUpdateOrderQty(item.id, item.orderQty + 1)}
                 aria-label={`Increase order quantity for ${item.fullName}`}
-                className={`w-10 h-10 sm:w-8 sm:h-8 inline-flex items-center justify-center rounded-xl ${theme.solidBg} ${theme.solidHover} ${theme.solidText} shadow-xs active:scale-95 transition-transform`}
+                className={`w-10 h-10 sm:w-8 sm:h-8 inline-flex items-center justify-center rounded-full ${theme.solidBg} ${theme.solidHover} ${theme.solidText} active:scale-95 transition-transform`}
               >
                 <Plus className="w-4 h-4 sm:w-3.5 sm:h-3.5" aria-hidden="true" />
               </button>
@@ -430,7 +430,7 @@ export function OrderCatalogGrid({
               type="button"
               onClick={() => onUpdateOrderQty(item.id, item.orderQty + 5)}
               aria-label={`Add 5 more of ${item.fullName}`}
-              className={`px-2.5 h-10 sm:h-8 text-xs font-mono font-bold tabular-nums rounded-xl bg-white border border-slate-200/90 ${theme.accentText} hover:bg-slate-50 shadow-xs active:scale-95 transition-transform whitespace-nowrap`}
+              className={`px-3 h-10 sm:h-8 text-xs font-mono font-bold tabular-nums rounded-full liquid-glass-btn border ${theme.accentText} active:scale-95 transition-transform whitespace-nowrap`}
             >
               +5
             </button>
@@ -441,7 +441,7 @@ export function OrderCatalogGrid({
               type="button"
               onClick={() => onUpdateOrderQty(item.id, 1)}
               aria-label={`Add ${item.fullName} to order`}
-              className={`flex-1 inline-flex items-center justify-center gap-1.5 min-h-[42px] sm:min-h-[34px] px-3 text-xs font-semibold rounded-xl border ${theme.softBg} ${theme.softText} ${theme.softBorder} ${theme.softHover} active:scale-[0.98] transition-all whitespace-nowrap`}
+              className={`flex-1 inline-flex items-center justify-center gap-1.5 min-h-[42px] sm:min-h-[34px] px-3.5 text-xs font-semibold rounded-full border ${theme.softBg} ${theme.softText} ${theme.softBorder} ${theme.softHover} active:scale-[0.97] transition-all whitespace-nowrap`}
             >
               <Plus className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>Order</span>
@@ -450,7 +450,7 @@ export function OrderCatalogGrid({
               type="button"
               onClick={() => onUpdateOrderQty(item.id, 5)}
               aria-label={`Order 5 of ${item.fullName}`}
-              className="min-h-[42px] sm:min-h-[34px] px-3 text-xs font-mono font-semibold tabular-nums rounded-xl border border-slate-200/85 bg-slate-50/90 text-slate-700 hover:bg-slate-100 hover:text-slate-950 active:scale-[0.98] transition-all whitespace-nowrap"
+              className="min-h-[42px] sm:min-h-[34px] px-3.5 text-xs font-mono font-semibold tabular-nums rounded-full border liquid-glass-btn text-slate-800 hover:text-slate-950 active:scale-[0.97] transition-all whitespace-nowrap"
             >
               +5
             </button>
@@ -503,7 +503,7 @@ export function OrderCatalogGrid({
               e.stopPropagation();
               onQuickAddInGroup(group.department, group.brand);
             }}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border border-white/80 backdrop-blur-md ${theme.softBg} ${theme.softText} ${theme.softHover} shadow-xs transition-colors whitespace-nowrap shrink-0`}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-full border border-white/80 backdrop-blur-md ${theme.softBg} ${theme.softText} ${theme.softHover} transition-colors whitespace-nowrap shrink-0`}
             aria-label={`Add item to ${group.brand}`}
           >
             <PlusCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -620,10 +620,10 @@ export function OrderCatalogGrid({
                     aria-label={`Search inside ${activeSubcategoryGroup.brand}`}
                     aria-expanded={overlaySearchOpen}
                     title={`Search ${activeSubcategoryGroup.brand}`}
-                    className={`w-9 h-9 inline-flex items-center justify-center rounded-xl border shadow-xs transition-colors ${
+                    className={`w-9 h-9 inline-flex items-center justify-center rounded-full border transition-colors ${
                       overlaySearchOpen
-                        ? `${theme.solidBg} ${theme.solidText} border-transparent`
-                        : 'bg-white/85 hover:bg-white text-slate-700 hover:text-slate-950 border-white/85'
+                        ? `${theme.solidBg} ${theme.solidText} border-white/40`
+                        : 'liquid-glass-btn text-slate-800 hover:text-slate-950'
                     }`}
                   >
                     <Search className="w-4 h-4" aria-hidden="true" />
@@ -635,7 +635,7 @@ export function OrderCatalogGrid({
                   onClick={() =>
                     onQuickAddInGroup(activeSubcategoryGroup.department, activeSubcategoryGroup.brand)
                   }
-                  className={`inline-flex items-center gap-1.5 px-3 min-h-[36px] text-xs font-semibold rounded-xl border border-white/85 bg-white/85 hover:bg-white ${theme.softText} shadow-xs transition-colors whitespace-nowrap`}
+                  className={`inline-flex items-center gap-1.5 px-3.5 min-h-[36px] text-xs font-semibold rounded-full border liquid-glass-btn ${theme.softText} transition-colors whitespace-nowrap`}
                   aria-label={`Add item to ${activeSubcategoryGroup.brand}`}
                 >
                   <PlusCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -646,7 +646,7 @@ export function OrderCatalogGrid({
                   type="button"
                   onClick={() => setOpenSubcategoryKey(null)}
                   aria-label={`Close ${activeSubcategoryGroup.brand} products`}
-                  className="w-9 h-9 inline-flex items-center justify-center rounded-xl bg-white/85 hover:bg-white text-slate-700 hover:text-slate-950 border border-white/85 shadow-xs transition-colors"
+                  className="w-9 h-9 inline-flex items-center justify-center rounded-full liquid-glass-btn border text-slate-800 hover:text-slate-950 transition-colors"
                 >
                   <X className="w-4 h-4" aria-hidden="true" />
                 </button>
@@ -657,7 +657,7 @@ export function OrderCatalogGrid({
               <div
                 role="tablist"
                 aria-label="Hookah flavor brand and size sections"
-                className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1 bg-white/70 backdrop-blur-xl border border-white/90 rounded-2xl shadow-xs"
+                className="grid grid-cols-2 sm:grid-cols-4 gap-1 p-1.5 liquid-glass-segmented rounded-3xl sm:rounded-full"
               >
                 {hookahTabs.map((tabName) => {
                   const tabItems = hookahBuckets.get(tabName) ?? [];
@@ -676,16 +676,16 @@ export function OrderCatalogGrid({
                           frontBodyRef.current.scrollTop = 0;
                         }
                       }}
-                      className={`inline-flex items-center justify-center gap-1.5 px-2.5 min-h-[36px] sm:min-h-[34px] text-xs font-semibold rounded-xl transition-all whitespace-nowrap ${
+                      className={`inline-flex items-center justify-center gap-1.5 px-3 min-h-[36px] sm:min-h-[34px] text-xs font-semibold rounded-full transition-all whitespace-nowrap ${
                         isActiveTab
-                          ? `${theme.solidBg} ${theme.solidText} shadow-xs`
-                          : 'text-slate-700 hover:text-slate-950 hover:bg-white/70'
+                          ? `${theme.solidBg} ${theme.solidText}`
+                          : 'text-slate-800 hover:text-slate-950 hover:bg-white/40'
                       }`}
                     >
                       <span className="truncate">{tabName}</span>
                       {orderedCount > 0 && (
                         <span
-                          className={`text-[10px] font-mono font-bold tabular-nums px-1.5 py-0.5 rounded-md shrink-0 ${
+                          className={`text-[10px] font-mono font-bold tabular-nums px-1.5 py-0.5 rounded-full shrink-0 ${
                             isActiveTab
                               ? 'bg-white/25 text-white'
                               : `${theme.softBg} ${theme.accentText}`
@@ -902,7 +902,7 @@ export function OrderCatalogGrid({
           <div
             role="tablist"
             aria-label={`${cat.department} sections`}
-            className="inline-flex flex-wrap items-center gap-1 p-1 bg-white/55 backdrop-blur-xl border border-white/85 rounded-2xl shadow-xs"
+            className="inline-flex flex-wrap items-center gap-1 p-1.5 liquid-glass-segmented rounded-3xl sm:rounded-full"
           >
             <button
               type="button"
@@ -910,10 +910,10 @@ export function OrderCatalogGrid({
               data-glass={activeSectionId === 'ALL' ? undefined : 'plain'}
               aria-selected={activeSectionId === 'ALL'}
               onClick={() => setSelectedSectionId('ALL')}
-              className={`px-3.5 min-h-[34px] sm:min-h-[32px] text-xs font-semibold rounded-xl transition-all whitespace-nowrap ${
+              className={`px-3.5 min-h-[34px] sm:min-h-[32px] text-xs font-semibold rounded-full transition-all whitespace-nowrap ${
                 activeSectionId === 'ALL'
-                  ? `${theme.solidBg} ${theme.solidText} shadow-xs`
-                  : 'text-slate-700 hover:text-slate-950 hover:bg-white/60'
+                  ? `${theme.solidBg} ${theme.solidText}`
+                  : 'text-slate-800 hover:text-slate-950 hover:bg-white/40'
               }`}
             >
               All Sections
@@ -928,10 +928,10 @@ export function OrderCatalogGrid({
                   data-glass={isSelected ? undefined : 'plain'}
                   aria-selected={isSelected}
                   onClick={() => setSelectedSectionId(section.id)}
-                  className={`px-3.5 min-h-[34px] sm:min-h-[32px] text-xs font-semibold rounded-xl transition-all whitespace-nowrap ${
+                  className={`px-3.5 min-h-[34px] sm:min-h-[32px] text-xs font-semibold rounded-full transition-all whitespace-nowrap ${
                     isSelected
-                      ? `${theme.solidBg} ${theme.solidText} shadow-xs`
-                      : 'text-slate-700 hover:text-slate-950 hover:bg-white/60'
+                      ? `${theme.solidBg} ${theme.solidText}`
+                      : 'text-slate-800 hover:text-slate-950 hover:bg-white/40'
                   }`}
                 >
                   {section.label}

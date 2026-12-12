@@ -79,37 +79,130 @@
 .ios-glass-sidebar {
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.78) 0%,
-    rgba(255, 255, 255, 0.64) 100%
+    rgba(255, 255, 255, 0.56) 0%,
+    rgba(255, 255, 255, 0.42) 100%
   );
-  backdrop-filter: blur(26px) saturate(185%);
-  -webkit-backdrop-filter: blur(26px) saturate(185%);
-  border-color: var(--glass-border);
+  backdrop-filter: blur(26px) saturate(210%);
+  -webkit-backdrop-filter: blur(26px) saturate(210%);
+  border-color: rgba(255, 255, 255, 0.72);
   box-shadow:
-    inset 0 1px 0 var(--glass-specular),
-    inset -1px 0 0 rgba(255, 255, 255, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    inset -1px 0 0 rgba(255, 255, 255, 0.65),
     4px 0 28px -8px rgba(15, 23, 42, 0.06);
 }
 
 .ios-glass-bar {
-  background: rgba(255, 255, 255, 0.74);
-  backdrop-filter: blur(24px) saturate(180%);
-  -webkit-backdrop-filter: blur(24px) saturate(180%);
-  border-color: var(--glass-border);
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.58) 0%,
+    rgba(255, 255, 255, 0.44) 100%
+  );
+  backdrop-filter: blur(24px) saturate(210%) brightness(1.04);
+  -webkit-backdrop-filter: blur(24px) saturate(210%) brightness(1.04);
+  border-color: rgba(255, 255, 255, 0.75);
   box-shadow:
-    inset 0 1px 0 var(--glass-specular),
-    0 4px 20px -6px rgba(15, 23, 42, 0.05);
+    inset 0 1px 0 rgba(255, 255, 255, 0.94),
+    0 6px 24px -8px rgba(15, 23, 42, 0.07);
+}
+
+/* Floating See-Through Liquid Glass Dock & Capsules */
+.liquid-glass-dock {
+  position: relative;
+  isolation: isolate;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.5) 0%,
+    rgba(255, 255, 255, 0.28) 52%,
+    rgba(255, 255, 255, 0.38) 100%
+  );
+  backdrop-filter: blur(22px) saturate(220%) brightness(1.06);
+  -webkit-backdrop-filter: blur(22px) saturate(220%) brightness(1.06);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.95),
+    inset 0 -1.5px 2px rgba(255, 255, 255, 0.52),
+    inset 1.5px 0 2px rgba(255, 255, 255, 0.55),
+    inset -1.5px 0 2px rgba(255, 255, 255, 0.55),
+    0 14px 36px -10px rgba(15, 23, 42, 0.2),
+    0 4px 12px -4px rgba(15, 23, 42, 0.08);
+}
+
+.liquid-glass-dock::before {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.58) 0%,
+    rgba(255, 255, 255, 0.1) 36%,
+    rgba(255, 255, 255, 0) 68%,
+    rgba(255, 255, 255, 0.22) 100%
+  );
+}
+
+.liquid-glass-dock > * {
+  position: relative;
+  z-index: 1;
+}
+
+.liquid-glass-dock-active {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.76) 0%,
+    rgba(241, 245, 249, 0.54) 100%
+  );
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.98),
+    inset 0 -1px 1px rgba(15, 23, 42, 0.05),
+    0 3px 10px -3px rgba(15, 23, 42, 0.12);
+}
+
+/* See-through segmented pill track (All Items | In Order List, Hookah tabs, Section tabs) */
+.liquid-glass-segmented {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.44) 0%,
+    rgba(255, 255, 255, 0.24) 100%
+  );
+  backdrop-filter: blur(18px) saturate(210%);
+  -webkit-backdrop-filter: blur(18px) saturate(210%);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.9),
+    inset 0 -1px 1px rgba(255, 255, 255, 0.42),
+    0 6px 20px -8px rgba(15, 23, 42, 0.12);
+}
+
+/* Clear see-through glass button surface */
+.liquid-glass-btn {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.48) 0%,
+    rgba(255, 255, 255, 0.24) 100%
+  );
+  border-color: rgba(255, 255, 255, 0.76);
+}
+
+.liquid-glass-btn:hover {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.66) 0%,
+    rgba(255, 255, 255, 0.42) 100%
+  );
 }
 
 /* Tier 2 — Structural Panels & Interactive Catalog Cards */
 .ios-glass-panel {
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.78) 0%,
-    rgba(255, 255, 255, 0.66) 100%
+    rgba(255, 255, 255, 0.66) 0%,
+    rgba(255, 255, 255, 0.5) 100%
   );
-  backdrop-filter: blur(24px) saturate(175%);
-  -webkit-backdrop-filter: blur(24px) saturate(175%);
+  backdrop-filter: blur(24px) saturate(195%);
+  -webkit-backdrop-filter: blur(24px) saturate(195%);
   border-color: var(--glass-border);
   box-shadow:
     inset 0 1px 0 var(--glass-specular),
@@ -119,12 +212,12 @@
 .ios-glass-card {
   background: linear-gradient(
     155deg,
-    rgba(255, 255, 255, 0.86) 0%,
-    rgba(255, 255, 255, 0.68) 100%
+    rgba(255, 255, 255, 0.76) 0%,
+    rgba(255, 255, 255, 0.56) 100%
   );
-  backdrop-filter: blur(18px) saturate(170%);
-  -webkit-backdrop-filter: blur(18px) saturate(170%);
-  border: 1px solid rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(18px) saturate(190%);
+  -webkit-backdrop-filter: blur(18px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.84);
   box-shadow:
     inset 0 1px 0 var(--glass-specular),
     0 4px 16px -4px rgba(15, 23, 42, 0.05);
@@ -137,8 +230,8 @@
 .ios-glass-card:hover {
   background: linear-gradient(
     155deg,
-    rgba(255, 255, 255, 0.92) 0%,
-    rgba(255, 255, 255, 0.76) 100%
+    rgba(255, 255, 255, 0.86) 0%,
+    rgba(255, 255, 255, 0.68) 100%
   );
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.98),
@@ -146,13 +239,18 @@
 }
 
 .ios-glass-input {
-  background: rgba(255, 255, 255, 0.8);
-  backdrop-filter: blur(16px) saturate(160%);
-  -webkit-backdrop-filter: blur(16px) saturate(160%);
-  border: 1px solid rgba(255, 255, 255, 0.9);
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.56) 0%,
+    rgba(255, 255, 255, 0.38) 100%
+  );
+  backdrop-filter: blur(18px) saturate(200%);
+  -webkit-backdrop-filter: blur(18px) saturate(200%);
+  border: 1px solid rgba(255, 255, 255, 0.82);
   box-shadow:
-    inset 0 1px 2px rgba(15, 23, 42, 0.045),
-    0 2px 10px -4px rgba(15, 23, 42, 0.04);
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.9),
+    inset 0 1px 3px rgba(15, 23, 42, 0.04),
+    0 4px 14px -6px rgba(15, 23, 42, 0.08);
   transition:
     border-color var(--duration-micro) ease,
     background-color var(--duration-micro) ease,
@@ -160,23 +258,23 @@
 }
 
 .ios-glass-input:focus {
-  background: rgba(255, 255, 255, 0.96);
-  border-color: rgba(79, 70, 229, 0.4);
+  background: rgba(255, 255, 255, 0.86);
+  border-color: rgba(79, 70, 229, 0.45);
 }
 
 /* Tier 3 — Elevated Modals & Floating Overlays */
 .ios-glass-modal {
-  background: rgba(255, 255, 255, 0.92);
-  backdrop-filter: blur(30px) saturate(190%);
-  -webkit-backdrop-filter: blur(30px) saturate(190%);
-  border: 1px solid rgba(255, 255, 255, 0.94);
+  background: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(30px) saturate(210%);
+  -webkit-backdrop-filter: blur(30px) saturate(210%);
+  border: 1px solid rgba(255, 255, 255, 0.9);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.98),
     0 24px 60px -14px rgba(15, 23, 42, 0.18),
     0 4px 16px -4px rgba(15, 23, 42, 0.06);
 }
 
-/* Refined Atmospheric Glass button physics (crisp rim, compositor-only feedback) */
+/* Refined Liquid Glass button physics (luminous refractive rim, compositor-only feedback) */
 @layer base {
   button:not([data-glass="plain"]) {
     position: relative;
@@ -187,13 +285,15 @@ button:not([data-glass="plain"]),
 .ios-glass-surface-btn {
   isolation: isolate;
   overflow: hidden;
-  backdrop-filter: blur(18px) saturate(185%);
-  -webkit-backdrop-filter: blur(18px) saturate(185%);
+  backdrop-filter: blur(20px) saturate(210%) brightness(1.03);
+  -webkit-backdrop-filter: blur(20px) saturate(210%) brightness(1.03);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.82),
-    inset 0 -1px 1px rgba(15, 23, 42, 0.05),
-    0 4px 14px -6px rgba(15, 23, 42, 0.14),
-    0 1px 3px rgba(15, 23, 42, 0.06);
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.92),
+    inset 0 -1px 1.5px rgba(255, 255, 255, 0.42),
+    inset 1px 0 1px rgba(255, 255, 255, 0.42),
+    inset -1px 0 1px rgba(255, 255, 255, 0.42),
+    0 6px 18px -6px rgba(15, 23, 42, 0.15),
+    0 1.5px 4px rgba(15, 23, 42, 0.06);
   transition:
     transform var(--duration-micro) var(--ease-out-expo),
     box-shadow var(--duration-micro) var(--ease-out-expo),
@@ -212,10 +312,10 @@ button:not([data-glass="plain"])::before,
   z-index: 0;
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.48) 0%,
-    rgba(255, 255, 255, 0.14) 32%,
-    rgba(255, 255, 255, 0) 64%,
-    rgba(255, 255, 255, 0.12) 100%
+    rgba(255, 255, 255, 0.56) 0%,
+    rgba(255, 255, 255, 0.14) 34%,
+    rgba(255, 255, 255, 0) 62%,
+    rgba(255, 255, 255, 0.18) 100%
   );
   transition: opacity var(--duration-micro) ease;
 }
@@ -228,7 +328,7 @@ button:not([data-glass="plain"])::after,
   border-radius: inherit;
   pointer-events: none;
   z-index: 2;
-  border: 1px solid rgba(255, 255, 255, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.68);
 }
 
 button:not([data-glass="plain"]) > *,
@@ -240,18 +340,20 @@ button:not([data-glass="plain"]) > *,
 button:not([data-glass="plain"]):not(:disabled):hover,
 .ios-glass-surface-btn:hover {
   box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.92),
-    inset 0 -1px 1px rgba(15, 23, 42, 0.06),
-    0 8px 20px -8px rgba(15, 23, 42, 0.18),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.98),
+    inset 0 -1px 1.5px rgba(255, 255, 255, 0.52),
+    inset 1px 0 1px rgba(255, 255, 255, 0.5),
+    inset -1px 0 1px rgba(255, 255, 255, 0.5),
+    0 10px 24px -8px rgba(15, 23, 42, 0.2),
     0 2px 6px -1px rgba(15, 23, 42, 0.08);
-  filter: brightness(1.02);
+  filter: brightness(1.03);
 }
 
 button:not([data-glass="plain"]):not(:disabled):active {
-  transform: scale(0.975);
+  transform: scale(0.965);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.68),
-    inset 0 1.5px 4px rgba(15, 23, 42, 0.07),
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    inset 0 1.5px 4px rgba(15, 23, 42, 0.08),
     0 2px 6px -2px rgba(15, 23, 42, 0.12);
 }
 

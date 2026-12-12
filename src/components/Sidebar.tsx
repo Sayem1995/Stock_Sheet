@@ -472,10 +472,10 @@ export function Sidebar({
               type="button"
               onClick={handleAllCategoriesClick}
               aria-pressed={activeView === 'inventory' && selectedDepartment === 'ALL'}
-              className={`w-full flex items-center gap-2.5 px-3 min-h-[42px] text-xs font-semibold rounded-2xl border transition-all duration-150 ${
+              className={`w-full flex items-center gap-2.5 px-3.5 min-h-[42px] text-xs font-semibold rounded-full border transition-all duration-150 ${
                 activeView === 'inventory' && selectedDepartment === 'ALL'
-                  ? 'bg-slate-900/90 text-white border-slate-900/50 shadow-sm'
-                  : 'bg-white/55 text-slate-800 border-white/75 hover:bg-white/80'
+                  ? 'bg-slate-900/82 text-white border-white/45'
+                  : 'liquid-glass-btn text-slate-900'
               }`}
             >
               <Layers className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -577,10 +577,10 @@ export function Sidebar({
               onCloseMobile();
               onOpenTeam();
             }}
-            className="w-full flex items-center justify-between gap-2 px-3 min-h-[40px] text-xs font-semibold text-indigo-900 bg-indigo-100/70 hover:bg-indigo-100/95 border border-white/80 rounded-2xl transition-colors whitespace-nowrap shadow-xs"
+            className="w-full flex items-center justify-between gap-2 px-3.5 min-h-[40px] text-xs font-semibold text-indigo-950 bg-indigo-200/40 hover:bg-indigo-200/60 border border-white/80 rounded-full transition-colors whitespace-nowrap"
           >
             <span className="flex items-center gap-2 min-w-0">
-              <Users className="w-3.5 h-3.5 shrink-0 text-indigo-600" aria-hidden="true" />
+              <Users className="w-3.5 h-3.5 shrink-0 text-indigo-700" aria-hidden="true" />
               <span className="truncate">Store Team</span>
             </span>
             {teamCount > 0 && (
@@ -597,7 +597,7 @@ export function Sidebar({
               onCloseMobile();
               onExportWorkbook();
             }}
-            className="w-full flex items-center justify-center gap-2 px-3 min-h-[40px] text-xs font-semibold text-emerald-900 bg-emerald-100/70 hover:bg-emerald-100/95 border border-white/80 rounded-2xl transition-colors whitespace-nowrap shadow-xs"
+            className="w-full flex items-center justify-center gap-2 px-3.5 min-h-[40px] text-xs font-semibold text-emerald-950 bg-emerald-200/40 hover:bg-emerald-200/60 border border-white/80 rounded-full transition-colors whitespace-nowrap"
           >
             <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>Export Excel (.xlsx)</span>
@@ -611,7 +611,7 @@ export function Sidebar({
                 onCloseMobile();
                 onRequestReset();
               }}
-              className="w-full flex items-center justify-center gap-2 px-3 min-h-[38px] text-xs font-medium text-slate-600 hover:text-slate-950 hover:bg-white/60 rounded-2xl transition-colors whitespace-nowrap"
+              className="w-full flex items-center justify-center gap-2 px-3.5 min-h-[38px] text-xs font-medium text-slate-700 hover:text-slate-950 liquid-glass-btn border rounded-full transition-colors whitespace-nowrap"
             >
               <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>Reset to Original Sheet</span>

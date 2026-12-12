@@ -87,7 +87,7 @@ export function TopBar({
           type="button"
           onClick={onOpenMobileMenu}
           aria-label="Open categories and navigation menu"
-          className="lg:hidden min-w-[44px] min-h-[44px] -ml-1.5 inline-flex items-center justify-center text-slate-700 hover:text-slate-950 hover:bg-white/60 rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 shrink-0"
+          className="lg:hidden min-w-[40px] min-h-[40px] -ml-1 inline-flex items-center justify-center text-slate-800 hover:text-slate-950 liquid-glass-btn border rounded-full transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 shrink-0"
         >
           <Menu className="w-5 h-5" aria-hidden="true" />
         </button>
@@ -95,9 +95,10 @@ export function TopBar({
         {/* Mobile Active Category / View Trigger */}
         <button
           type="button"
+          data-glass="plain"
           onClick={onOpenMobileMenu}
           aria-label="Switch category or subcategory"
-          className="lg:hidden inline-flex items-center gap-1.5 min-w-0 min-h-[40px] pr-2 rounded-xl text-left hover:bg-white/50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+          className="lg:hidden inline-flex items-center gap-1.5 min-w-0 min-h-[40px] px-2 rounded-full text-left hover:bg-white/45 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
         >
           {activeView === 'inventory' && activeTheme && (
             <span
@@ -177,7 +178,7 @@ export function TopBar({
                   onClick={() => setAccountMenuOpen((o) => !o)}
                   aria-label="Account and cloud sync menu"
                   aria-expanded={accountMenuOpen}
-                  className="inline-flex items-center gap-1.5 px-2.5 min-h-[40px] sm:min-h-[36px] text-xs font-semibold text-slate-800 bg-white/70 hover:bg-white/95 border border-white/85 rounded-xl shadow-xs transition-all whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                  className="inline-flex items-center gap-1.5 px-2.5 min-h-[40px] sm:min-h-[36px] text-xs font-semibold text-slate-800 liquid-glass-btn border rounded-full transition-all whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                 >
                   {user.photoURL ? (
                     <img
@@ -256,9 +257,9 @@ export function TopBar({
                 disabled={signingIn}
                 onClick={onSignIn}
                 aria-label="Sign in with Google to sync across devices"
-                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 min-h-[40px] sm:min-h-[36px] text-xs font-semibold text-sky-900 bg-sky-100/75 hover:bg-sky-100 border border-white/85 rounded-xl shadow-xs transition-all whitespace-nowrap shrink-0 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
+                className="inline-flex items-center gap-1.5 px-3 min-h-[40px] sm:min-h-[36px] text-xs font-semibold text-sky-950 bg-sky-200/45 hover:bg-sky-200/65 border border-white/80 rounded-full transition-all whitespace-nowrap shrink-0 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
               >
-                <Cloud className="w-3.5 h-3.5 shrink-0 text-sky-600" aria-hidden="true" />
+                <Cloud className="w-3.5 h-3.5 shrink-0 text-sky-700" aria-hidden="true" />
                 <span className="hidden sm:inline">{signingIn ? 'Signing in...' : 'Sign in to Sync'}</span>
                 <span className="sm:hidden">{signingIn ? '...' : 'Sign in'}</span>
               </button>
@@ -270,7 +271,7 @@ export function TopBar({
           type="button"
           onClick={onOpenVoiceAssistant}
           aria-label="Open Voice AI assistant to add products"
-          className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 min-h-[40px] sm:min-h-[36px] text-xs font-semibold text-white bg-gradient-to-r from-indigo-500 via-fuchsia-500 to-sky-500 hover:brightness-105 rounded-xl shadow-sm ring-1 ring-white/35 transition-all whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fuchsia-500"
+          className="inline-flex items-center gap-1.5 px-3 min-h-[40px] sm:min-h-[36px] text-xs font-semibold text-white bg-gradient-to-r from-indigo-500/85 via-fuchsia-500/85 to-sky-500/85 hover:brightness-105 rounded-full ring-1 ring-white/45 transition-all whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fuchsia-500"
         >
           <Mic className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           <span className="hidden sm:inline">Voice AI</span>
@@ -280,7 +281,7 @@ export function TopBar({
           type="button"
           onClick={onOpenImport}
           aria-label="Import Sheet"
-          className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 min-h-[40px] sm:min-h-[36px] text-xs font-semibold text-slate-700 bg-white/70 hover:bg-white/95 border border-white/85 rounded-xl shadow-xs transition-all whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+          className="inline-flex items-center gap-1.5 px-3 min-h-[40px] sm:min-h-[36px] text-xs font-semibold text-slate-800 liquid-glass-btn border rounded-full transition-all whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
         >
           <Upload className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           <span className="hidden sm:inline">Import Sheet</span>
@@ -289,10 +290,10 @@ export function TopBar({
         <button
           type="button"
           onClick={onOpenAddItem}
-          className={`inline-flex items-center gap-1.5 px-3 sm:px-3.5 min-h-[40px] sm:min-h-[36px] text-xs font-semibold text-white rounded-xl shadow-sm ring-1 ring-white/25 transition-all whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 ${
+          className={`inline-flex items-center gap-1.5 px-3.5 min-h-[40px] sm:min-h-[36px] text-xs font-semibold text-white rounded-full ring-1 ring-white/40 transition-all whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 ${
             activeTheme
               ? `${activeTheme.solidBg} ${activeTheme.solidHover} ${activeTheme.focusRing}`
-              : 'bg-indigo-600/95 hover:bg-indigo-700 focus-visible:ring-indigo-500'
+              : 'bg-indigo-600/88 hover:bg-indigo-700/95 focus-visible:ring-indigo-500'
           }`}
         >
           <Plus className="w-4 h-4 shrink-0" aria-hidden="true" />
