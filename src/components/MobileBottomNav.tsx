@@ -1,4 +1,4 @@
-import { ClipboardList, History, LayoutGrid, Search } from 'lucide-react';
+import { ClipboardList, LayoutGrid, Search } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { AppView } from '../types/inventory';
 
@@ -9,14 +9,15 @@ interface MobileBottomNavProps {
   onQuickSearch: () => void;
 }
 
-type DockItemId = 'inventory' | 'orders' | 'history' | 'search';
+type DockItemId = 'inventory' | 'orders' | 'search';
 
 const DOCK_ITEMS: Array<{ id: DockItemId; label: string; activeColor: string }> = [
   { id: 'inventory', label: 'Catalog', activeColor: 'text-indigo-700' },
   { id: 'orders', label: 'Orders', activeColor: 'text-rose-600' },
-  { id: 'history', label: 'History', activeColor: 'text-emerald-700' },
   { id: 'search', label: 'Search', activeColor: 'text-indigo-700' },
 ];
+
+const DRAG_THRESHOLD_PX = 6;
 
 export function MobileBottomNav({
   activeView,
@@ -26,14 +27,16 @@ export function MobileBottomNav({
 }: MobileBottomNavProps) {
   const trackRef = useRef<HTMLDivElement>(null);
   const shuffleTimerRef = useRef<number | null>(null);
-  const dragPointerIdRef = useRef<number | null>(null);
-  const lastXRef = useRef<number>(0);
-  const lastTimeRef = useRef<number>(0);
+  const pointerDownRef = useRef<{
+    pointerId: number;
+    startX: number;
+    lastX: number;
+    lastTime: number;
+    didDrag: boolean;
+  } | null>(null);
+  const suppressNextClickRef = useRef(false);
 
-  const activeIndex = Math.max(
-    0,
-    DOCK_ITEMS.findIndex((item) => item.id === activeView)
-  );
+  const activeIndex = activeView === 'orders' ? 1 : 0;
 
   // Float position in tab-index units (0 .. DOCK_ITEMS.length - 1)
   const [lensIndex, setLensIndex] = useState<number>(activeIndex);
@@ -42,7 +45,6 @@ export function MobileBottomNav({
   const [velocityStretch, setVelocityStretch] = useState(0);
   const [trackWidth, setTrackWidth] = useState<number>(0);
 
-  // Keep track width synced cleanly on resize / mount
   useEffect(() => {
     const el = trackRef.current;
     if (!el) return;
@@ -57,7 +59,6 @@ export function MobileBottomNav({
     return () => window.removeEventListener('resize', measure);
   }, []);
 
-  // Sync lens smoothly whenever activeView changes externally
   useEffect(() => {
     if (isDragging) return;
     setLensIndex(activeIndex);
@@ -98,13 +99,12 @@ export function MobileBottomNav({
     if (!target) return;
 
     if (target.id === 'search') {
-      // Briefly glide the glass droplet over Search, then settle back on Catalog
       setLensIndex(clamped);
       triggerShufflePulse();
       onQuickSearch();
       window.setTimeout(() => {
         setLensIndex(0);
-      }, 240);
+      }, 260);
       return;
     }
 
@@ -117,46 +117,60 @@ export function MobileBottomNav({
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
-    const el = trackRef.current;
-    if (!el) return;
-
-    dragPointerIdRef.current = e.pointerId;
-    lastXRef.current = e.clientX;
-    lastTimeRef.current = performance.now();
-    try {
-      el.setPointerCapture(e.pointerId);
-    } catch {
-      // Ignore capture errors on synthetic events
-    }
-
-    if (shuffleTimerRef.current !== null) {
-      window.clearTimeout(shuffleTimerRef.current);
-      shuffleTimerRef.current = null;
-    }
-
-    const nextIdx = clientXToFloatIndex(e.clientX);
-    setIsDragging(true);
-    setIsShuffling(true);
-    setVelocityStretch(0);
-    setLensIndex(nextIdx);
+    pointerDownRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      lastX: e.clientX,
+      lastTime: performance.now(),
+      didDrag: false,
+    };
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!isDragging || dragPointerIdRef.current !== e.pointerId) return;
+    const pd = pointerDownRef.current;
+    if (!pd || pd.pointerId !== e.pointerId) return;
+
+    const totalDx = Math.abs(e.clientX - pd.startX);
+    if (!pd.didDrag) {
+      if (totalDx < DRAG_THRESHOLD_PX) return;
+      pd.didDrag = true;
+      suppressNextClickRef.current = true;
+      const el = trackRef.current;
+      if (el) {
+        try {
+          el.setPointerCapture(e.pointerId);
+        } catch {
+          // Ignore capture errors
+        }
+      }
+      if (shuffleTimerRef.current !== null) {
+        window.clearTimeout(shuffleTimerRef.current);
+        shuffleTimerRef.current = null;
+      }
+      setIsDragging(true);
+      setIsShuffling(true);
+    }
+
     const now = performance.now();
-    const dt = Math.max(8, now - lastTimeRef.current);
-    const dx = e.clientX - lastXRef.current;
+    const dt = Math.max(8, now - pd.lastTime);
+    const dx = e.clientX - pd.lastX;
     const speed = Math.min(1, Math.abs(dx / dt) * 0.55);
 
-    lastXRef.current = e.clientX;
-    lastTimeRef.current = now;
+    pd.lastX = e.clientX;
+    pd.lastTime = now;
 
     setVelocityStretch(speed);
     setLensIndex(clientXToFloatIndex(e.clientX));
   };
 
   const finishDrag = (e: React.PointerEvent<HTMLDivElement>, cancelled: boolean) => {
-    if (!isDragging || dragPointerIdRef.current !== e.pointerId) return;
+    const pd = pointerDownRef.current;
+    if (!pd || pd.pointerId !== e.pointerId) return;
+    const wasDragging = pd.didDrag;
+    pointerDownRef.current = null;
+
+    if (!wasDragging) return;
+
     const el = trackRef.current;
     if (el) {
       try {
@@ -165,9 +179,13 @@ export function MobileBottomNav({
         // Ignore release errors
       }
     }
-    dragPointerIdRef.current = null;
+
     setIsDragging(false);
     setVelocityStretch(0);
+
+    window.setTimeout(() => {
+      suppressNextClickRef.current = false;
+    }, 50);
 
     if (cancelled) {
       setLensIndex(activeIndex);
@@ -185,10 +203,10 @@ export function MobileBottomNav({
   const scaleY = isShuffling ? 1.24 - velocityStretch * 0.08 : 1;
 
   return (
-    <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 pointer-events-none">
+    <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2 pointer-events-none">
       <nav
         aria-label="Mobile navigation"
-        className="pointer-events-auto max-w-md mx-auto liquid-glass-dock rounded-full p-1.5 overflow-visible"
+        className="pointer-events-auto max-w-sm mx-auto liquid-glass-dock rounded-full p-1.5 overflow-visible"
       >
         <div
           ref={trackRef}
@@ -197,7 +215,7 @@ export function MobileBottomNav({
           onPointerUp={(e) => finishDrag(e, false)}
           onPointerCancel={(e) => finishDrag(e, true)}
           style={{ touchAction: 'none' }}
-          className="relative grid grid-cols-4 select-none"
+          className="relative grid grid-cols-3 select-none"
         >
           {/* Floating Interactive Liquid Glass Droplet Lens */}
           <div
@@ -227,11 +245,9 @@ export function MobileBottomNav({
                 key={item.id}
                 type="button"
                 data-glass="plain"
-                onClick={(e) => {
-                  // Keyboard / assistive activation (pointer interactions handled by track)
-                  if (e.detail === 0) {
-                    activateSlot(idx);
-                  }
+                onClick={() => {
+                  if (suppressNextClickRef.current) return;
+                  activateSlot(idx);
                 }}
                 aria-current={isSelected ? 'page' : undefined}
                 aria-label={item.id === 'search' ? 'Search all products' : item.label}
@@ -268,13 +284,6 @@ export function MobileBottomNav({
                         </span>
                       )}
                     </span>
-                  )}
-                  {item.id === 'history' && (
-                    <History
-                      className="w-[21px] h-[21px]"
-                      strokeWidth={proximity > 0.55 ? 2.4 : 2}
-                      aria-hidden="true"
-                    />
                   )}
                   {item.id === 'search' && (
                     <Search

@@ -1,9 +1,9 @@
 import { Cloud, Download, FileSpreadsheet, Search, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { BrandLogo } from './components/BrandLogo';
 import { CatalogFilterDropdowns } from './components/CatalogFilterDropdowns';
 import { ConfirmModal } from './components/ConfirmModal';
-import { FloatingOrderSummary } from './components/FloatingOrderSummary';
 import { ImportCsvModal } from './components/ImportCsvModal';
 import { ItemModal } from './components/ItemModal';
 import { LiquidGlassTabs } from './components/LiquidGlassTabs';
@@ -1537,12 +1537,6 @@ export default function App() {
                     setConfirmDialog({ type: 'clear_orders', departmentScope: 'ALL' })
                   }
                 />
-
-                <FloatingOrderSummary
-                  uniqueSkuCount={orderItems.length}
-                  totalUnits={totalOrderUnits}
-                  onOpenOrderList={() => setActiveView('orders')}
-                />
               </>
             )}
 
@@ -1582,11 +1576,12 @@ export default function App() {
         totalOrderUnits={totalOrderUnits}
         onSelectView={setActiveView}
         onQuickSearch={() => {
-          setActiveView('inventory');
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-          window.setTimeout(() => {
-            mainSearchInputRef.current?.focus();
-          }, 120);
+          flushSync(() => {
+            setActiveView('inventory');
+          });
+          window.scrollTo({ top: 0, behavior: 'instant' });
+          mainSearchInputRef.current?.focus();
+          mainSearchInputRef.current?.select();
         }}
       />
 
