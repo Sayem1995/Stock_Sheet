@@ -81,7 +81,7 @@ export function TopBar({
   const userInitial = (user?.displayName || user?.email || 'U').trim().charAt(0).toUpperCase();
 
   return (
-    <header className="sticky top-0 z-30 h-14 ios-glass-bar border-b px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-3">
+    <header className="relative z-30 h-14 ios-glass-bar border-b px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-3">
       <div className="flex items-center gap-2 min-w-0">
         <button
           type="button"

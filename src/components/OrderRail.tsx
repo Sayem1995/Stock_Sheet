@@ -58,7 +58,7 @@ export function OrderRail({
   return (
     <aside
       aria-label="Order List Summary"
-      className="hidden xl:flex flex-col w-[312px] shrink-0 ios-glass-panel border-l h-[calc(100vh-3.5rem)] sticky top-14"
+      className="hidden xl:flex flex-col w-[312px] shrink-0 ios-glass-panel border-l h-screen sticky top-0"
     >
       <div className="px-4 py-3.5 border-b border-white/65 flex items-center justify-between gap-2 shrink-0 bg-white/30">
         <div>
