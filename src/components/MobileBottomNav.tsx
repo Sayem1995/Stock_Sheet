@@ -44,6 +44,80 @@ export function MobileBottomNav({
   const [isShuffling, setIsShuffling] = useState(false);
   const [velocityStretch, setVelocityStretch] = useState(0);
   const [trackWidth, setTrackWidth] = useState<number>(0);
+  const [isVisible, setIsVisible] = useState<boolean>(true);
+  const isDraggingRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    isDraggingRef.current = isDragging;
+  }, [isDragging]);
+
+  // Always show the dock when switching views
+  useEffect(() => {
+    setIsVisible(true);
+  }, [activeView]);
+
+  // Hide bottom bar smoothly when scrolling down, show when scrolling up
+  useEffect(() => {
+    let lastY = Math.max(0, window.scrollY || window.pageYOffset || 0);
+    let accumulated = 0;
+    let rafId: number | null = null;
+
+    const updateVisibility = () => {
+      rafId = null;
+      if (isDraggingRef.current) return;
+
+      const rawY = window.scrollY || window.pageYOffset || 0;
+      const currentY = Math.max(0, rawY);
+      const docHeight = document.documentElement.scrollHeight;
+      const maxScroll = Math.max(0, docHeight - window.innerHeight);
+
+      // Always keep visible near the top of the page
+      if (currentY <= 24) {
+        accumulated = 0;
+        lastY = currentY;
+        setIsVisible(true);
+        return;
+      }
+
+      // Guard against iOS rubber-band overscroll past the bottom edge
+      if (maxScroll > 0 && rawY > maxScroll + 2) {
+        lastY = currentY;
+        return;
+      }
+
+      const delta = currentY - lastY;
+      lastY = currentY;
+
+      if (Math.abs(delta) < 1) return;
+
+      // Reset accumulator on direction change
+      if ((delta > 0 && accumulated < 0) || (delta < 0 && accumulated > 0)) {
+        accumulated = 0;
+      }
+      accumulated += delta;
+
+      if (accumulated >= 14 && currentY > 56) {
+        setIsVisible(false);
+        accumulated = 0;
+      } else if (accumulated <= -8) {
+        setIsVisible(true);
+        accumulated = 0;
+      }
+    };
+
+    const handleScroll = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(updateVisibility);
+    };
+
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const el = trackRef.current;
@@ -203,10 +277,17 @@ export function MobileBottomNav({
   const scaleY = isShuffling ? 1.24 - velocityStretch * 0.08 : 1;
 
   return (
-    <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 px-4 pb-[max(0.625rem,env(safe-area-inset-bottom))] pt-1.5 pointer-events-none">
+    <div
+      aria-hidden={!isVisible}
+      className={`lg:hidden fixed bottom-0 left-0 right-0 z-40 px-4 pb-[max(0.625rem,env(safe-area-inset-bottom))] pt-1.5 pointer-events-none transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] will-change-transform ${
+        isVisible ? 'translate-y-0 opacity-100' : 'translate-y-[calc(100%+28px)] opacity-0'
+      }`}
+    >
       <nav
         aria-label="Mobile navigation"
-        className="pointer-events-auto max-w-[276px] mx-auto liquid-glass-dock rounded-full p-1 overflow-visible"
+        className={`max-w-[276px] mx-auto liquid-glass-dock rounded-full p-1 overflow-visible ${
+          isVisible ? 'pointer-events-auto' : 'pointer-events-none'
+        }`}
       >
         <div
           ref={trackRef}
