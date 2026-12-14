@@ -1349,6 +1349,7 @@ export default function App() {
             user={user}
             authReady={authReady}
             signingIn={signingIn}
+            activeStoreId={activeStoreId}
             activeStoreLabel={activeStoreLabel}
             isSharedStore={!isStoreOwner}
             teamCount={isStoreOwner ? outgoingInvites.length : incomingInvites.length}

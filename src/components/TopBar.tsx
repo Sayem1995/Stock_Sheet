@@ -1,5 +1,5 @@
 import type { User } from 'firebase/auth';
-import { ChevronDown, Cloud, LogOut, Menu, Mic, Plus, RefreshCw, Upload, Users } from 'lucide-react';
+import { Check, ChevronDown, Cloud, Copy, LogOut, Menu, Mic, Plus, RefreshCw, Upload, Users } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { AppView } from '../types/inventory';
 import { getDepartmentTheme } from '../utils/departmentTheme';
@@ -11,6 +11,7 @@ interface TopBarProps {
   user: User | null;
   authReady: boolean;
   signingIn: boolean;
+  activeStoreId: string | null;
   activeStoreLabel: string;
   isSharedStore: boolean;
   teamCount: number;
@@ -31,6 +32,7 @@ export function TopBar({
   user,
   authReady,
   signingIn,
+  activeStoreId,
   activeStoreLabel,
   isSharedStore,
   teamCount,
@@ -44,6 +46,7 @@ export function TopBar({
   onOpenAddItem,
 }: TopBarProps) {
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [copiedStoreId, setCopiedStoreId] = useState(false);
   const accountMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -207,6 +210,28 @@ export function TopBar({
                       <p className="text-[11px] font-semibold text-indigo-700 mt-1 truncate">
                         {isSharedStore ? `Shared: ${activeStoreLabel}` : activeStoreLabel}
                       </p>
+                      {activeStoreId && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                              void navigator.clipboard.writeText(activeStoreId).then(() => {
+                                setCopiedStoreId(true);
+                                window.setTimeout(() => setCopiedStoreId(false), 1800);
+                              });
+                            }
+                          }}
+                          className="mt-1.5 w-full flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-slate-100/90 hover:bg-slate-200/80 text-[10px] font-mono text-slate-600 transition-colors"
+                          title="Copy Store ID for server-side integrations"
+                        >
+                          <span className="truncate">Store ID: {activeStoreId}</span>
+                          {copiedStoreId ? (
+                            <Check className="w-3 h-3 shrink-0 text-emerald-600" aria-hidden="true" />
+                          ) : (
+                            <Copy className="w-3 h-3 shrink-0 text-slate-500" aria-hidden="true" />
+                          )}
+                        </button>
+                      )}
                     </div>
                     <button
                       type="button"
