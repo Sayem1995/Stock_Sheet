@@ -48,6 +48,11 @@ const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX_REQUESTS = 60;
 
 const rateLimitBuckets = new Map<string, { count: number; resetAt: number }>();
+const CATALOG_CACHE_TTL_MS = 5 * 60_000;
+const catalogCacheByStore = new Map<
+  string,
+  { fetchedAt: number; exists: boolean; items: CatalogDocItem[] }
+>();
 
 let cachedConfig: FirebaseAppletConfig | null = null;
 let cachedDb: Firestore | null = null;
@@ -318,13 +323,64 @@ export function isPermissionDeniedError(err: unknown): boolean {
   return message.includes('PERMISSION_DENIED') || message.includes('7 PERMISSION_DENIED');
 }
 
+export function isQuotaExceededError(err: unknown): boolean {
+  if (typeof err === 'object' && err !== null && 'code' in err) {
+    const code = (err as { code?: unknown }).code;
+    if (code === 8 || code === 'resource-exhausted' || code === 'RESOURCE_EXHAUSTED') {
+      return true;
+    }
+  }
+  const message = err instanceof Error ? err.message : String(err ?? '');
+  return (
+    message.includes('RESOURCE_EXHAUSTED') ||
+    message.includes('Quota exceeded') ||
+    message.includes('8 RESOURCE_EXHAUSTED')
+  );
+}
+
 export async function loadStoreCatalog(
   db: Firestore,
-  storeId: string
+  storeId: string,
+  options?: { forceRefresh?: boolean }
 ): Promise<{ exists: boolean; items: CatalogDocItem[] }> {
   const storeRef = db.collection('stores').doc(storeId);
+  const cached = catalogCacheByStore.get(storeId);
+  const now = Date.now();
+
+  // Reuse in-memory catalog metadata for 5 minutes and only fetch the 1-doc liveOrder mirror
+  // (cuts Shortcut/Telegram Firestore reads from ~1,534 reads/call down to 1 read/call).
+  if (!options?.forceRefresh && cached && cached.exists && now - cached.fetchedAt < CATALOG_CACHE_TTL_MS) {
+    try {
+      const liveOrderSnap = await storeRef.collection('liveOrder').doc('current').get();
+      const liveMap =
+        liveOrderSnap.exists &&
+        typeof liveOrderSnap.data()?.quantities === 'object' &&
+        liveOrderSnap.data()?.quantities !== null
+          ? (liveOrderSnap.data()?.quantities as Record<string, unknown>)
+          : null;
+
+      if (liveMap) {
+        const refreshedItems = cached.items.map((item) => {
+          const safeKey = sanitizeDocId(item.id, 'sku');
+          const rawLiveQty = liveMap[safeKey];
+          const orderQty =
+            typeof rawLiveQty === 'number' && Number.isFinite(rawLiveQty)
+              ? clampInt(rawLiveQty, 0, MAX_QUANTITY)
+              : 0;
+          return { ...item, orderQty };
+        });
+        cached.items = refreshedItems;
+        return { exists: true, items: refreshedItems };
+      }
+    } catch {
+      // Fall through to cached quantities if liveOrder check fails transiently
+    }
+    return { exists: true, items: cached.items };
+  }
+
   const storeSnap = await storeRef.get();
   if (!storeSnap.exists) {
+    catalogCacheByStore.delete(storeId);
     return { exists: false, items: [] };
   }
 
@@ -362,6 +418,7 @@ export async function loadStoreCatalog(
     };
   });
 
+  catalogCacheByStore.set(storeId, { fetchedAt: now, exists: true, items });
   return { exists: true, items };
 }
 
@@ -489,10 +546,17 @@ export async function applyOrderItemUpdate(params: {
       });
     }
 
-    // 3. Touch parent store updatedAt so mobile Safari heartbeats sync immediately
-    tx.update(storeRef, {
-      updatedAt: FieldValue.serverTimestamp(),
-    });
+    // Note: Do NOT touch parent storeRef.updatedAt on order-qty edits;
+    // liveOrder/current already syncs order quantities to all clients in 1 read
+    // without triggering a full catalog re-download.
+
+    const cached = catalogCacheByStore.get(params.storeId);
+    if (cached) {
+      const idx = cached.items.findIndex((i) => i.id === params.itemId);
+      if (idx >= 0) {
+        cached.items[idx] = { ...cached.items[idx], orderQty: nextQty };
+      }
+    }
 
     return {
       itemId: params.itemId,
@@ -1058,6 +1122,17 @@ export async function handleAgentAddOrderItem(params: {
         body: responseBody,
       };
     } catch (err) {
+      if (isQuotaExceededError(err)) {
+        return {
+          status: 429,
+          body: {
+            error: 'FIRESTORE_QUOTA_EXCEEDED',
+            speech:
+              'StockSheet hit today’s free Firestore database limit. It resets at midnight Pacific Time, or upgrade your database in Firebase Console.',
+            message: 'Firestore daily free-tier quota exceeded.',
+          },
+        };
+      }
       if (isPermissionDeniedError(err)) {
         return {
           status: 503,
@@ -1322,6 +1397,18 @@ export async function handleAgentAddOrderItem(params: {
       },
     };
   } catch (err) {
+    if (isQuotaExceededError(err)) {
+      console.error('Firestore RESOURCE_EXHAUSTED on /api/agent/add-order-item:', err);
+      return {
+        status: 429,
+        body: {
+          error: 'FIRESTORE_QUOTA_EXCEEDED',
+          speech:
+            'StockSheet hit today’s free Firestore database limit. It resets at midnight Pacific Time, or upgrade your database in Firebase Console.',
+          message: 'Firestore daily free-tier quota exceeded.',
+        },
+      };
+    }
     if (isPermissionDeniedError(err)) {
       console.error('Firestore PERMISSION_DENIED on /api/agent/add-order-item:', err);
       return {

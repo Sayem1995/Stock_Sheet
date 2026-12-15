@@ -7,6 +7,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
   onSnapshot,
   query,
   serverTimestamp,
@@ -36,7 +37,7 @@ const MAX_BRANDS = 300;
 const MAX_ITEM_BATCH_OPS = 8;
 const MAX_LINE_BATCH_OPS = 4;
 const BATCH_CONCURRENCY = 8;
-const REALTIME_HEARTBEAT_MS = 2000;
+const FOREGROUND_SYNC_MIN_GAP_MS = 15_000;
 const RECENT_QTY_GRACE_MS = 3000;
 const REST_TIMEOUT_MS = 3500;
 const SDK_TIMEOUT_MS = 4500;
@@ -1462,70 +1463,18 @@ export function subscribeToCloudStore(
         if (!existingStore.metadata.fromCache && initialStoreMs > latestObservedStoreUpdatedMs) {
           latestObservedStoreUpdatedMs = initialStoreMs;
         }
+        if (!existingStore.metadata.fromCache && initialStoreMs > lastSyncedServerUpdatedMs) {
+          lastSyncedServerUpdatedMs = initialStoreMs;
+        }
 
-        const [initialItemsSnap, initialSubcatsSnap, initialOrdersSnap, initialLiveOrderSnap] =
-          await Promise.all([
-            getDocs(itemsQuery),
-            getDocs(subcatsQuery),
-            getDocs(ordersQuery),
-            getDoc(liveOrderRef).catch(() => null),
-          ]);
-        if (cancelled) return;
-
-        if (allowSeed && initialItemsSnap.empty && initialLocalState.items.length > 0) {
-          needsItemSeed = true;
-        } else if (!initialItemsSnap.empty || !allowSeed) {
-          // Hydrate fresh server items, subcategories, liveOrder & orders immediately
-          const fromServer = !initialItemsSnap.metadata.fromCache;
-          items = mapItemsSnapshot(uid, initialItemsSnap, fromServer);
-          itemsLoaded = true;
-          if (fromServer) hasServerItems = true;
-          customSubcategories = mapSubcategoriesSnapshot(initialSubcatsSnap);
-          if (!initialSubcatsSnap.metadata.fromCache) hasServerSubcats = true;
-          orderMetaList = mapOrderMetaSnapshot(initialOrdersSnap);
-          if (orderMetaList.length > 0) {
-            await Promise.all(
-              orderMetaList.map(async (orderMeta) => {
-                const linesQ = query(
-                  collection(db, 'stores', uid, 'orders', orderMeta.id, 'lines'),
-                  where('ownerId', '==', uid)
-                );
-                const lineSnap = await getDocs(linesQ);
-                if (!cancelled) {
-                  orderLinesByOrderId.set(orderMeta.id, mapOrderLinesSnapshot(lineSnap));
-                }
-              })
-            );
-            if (cancelled) return;
+        // Only run a 1-doc probe when checking whether an empty store needs first-time seeding.
+        // Avoids double-reading all 1,500+ catalog items before attaching onSnapshot listeners below.
+        if (allowSeed && initialLocalState.items.length > 0) {
+          const probeSnap = await getDocs(query(itemsQuery, limit(1)));
+          if (cancelled) return;
+          if (probeSnap.empty) {
+            needsItemSeed = true;
           }
-          if (!initialOrdersSnap.metadata.fromCache) hasServerOrders = true;
-
-          if (initialLiveOrderSnap && initialLiveOrderSnap.exists()) {
-            knownLiveOrderExistsByUid.add(uid);
-            const liveData = initialLiveOrderSnap.data();
-            liveOrderQuantities = parseLiveOrderMapFromSdk(liveData);
-            const liveMs = toMillis(liveData.updatedAt);
-            if (!initialLiveOrderSnap.metadata.fromCache) {
-              hasServerLiveOrder = true;
-              if (liveMs > lastSyncedLiveOrderMs) {
-                lastSyncedLiveOrderMs = liveMs;
-              }
-            }
-          } else {
-            // One-time backfill of liveOrder/current from existing Firestore items using setDoc (create)
-            const backfilled = buildQuantitiesMapFromItems(items);
-            liveOrderQuantities = backfilled;
-            try {
-              await replaceLiveOrderQuantities(uid, backfilled);
-            } catch {
-              // Non-fatal: items snapshot already has orderQty values
-            }
-          }
-
-          if (fromServer && initialStoreMs > lastSyncedServerUpdatedMs) {
-            lastSyncedServerUpdatedMs = initialStoreMs;
-          }
-          emitState();
         }
       }
 
@@ -1733,32 +1682,34 @@ export function subscribeToCloudStore(
       )
     );
 
-    // 5. Zero-stall real-time REST fallback: checks store metadata + liveOrder on focus,
-    // pageshow, visibility change, reconnect, and every 2s while visible without ever
-    // touching or toggling the Firestore SDK WatchStream transport.
+    // 5. Quota-friendly foreground sync: relies on live onSnapshot listeners while active,
+    // and only performs a throttled REST check on tab return / reconnect (no 2s polling loop).
+    let lastForegroundPullMs = 0;
+    const triggerThrottledForegroundPull = () => {
+      const now = Date.now();
+      if (now - lastForegroundPullMs < FOREGROUND_SYNC_MIN_GAP_MS) return;
+      lastForegroundPullMs = now;
+      void pullFromServer(false);
+    };
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
-        void pullFromServer(false);
+        triggerThrottledForegroundPull();
       }
     };
     const handleForeground = () => {
       if (document.visibilityState === 'visible') {
-        void pullFromServer(false);
+        triggerThrottledForegroundPull();
       }
     };
     const handleOnline = () => {
-      void pullFromServer(true);
+      lastForegroundPullMs = Date.now();
+      void pullFromServer(false);
     };
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('focus', handleForeground);
     window.addEventListener('pageshow', handleForeground);
     window.addEventListener('online', handleOnline);
-    const heartbeatTimer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        void pullFromServer(false);
-      }
-    }, REALTIME_HEARTBEAT_MS);
 
     unsubscribers.push(() => {
       clearFallbackPullTimer();
@@ -1766,7 +1717,6 @@ export function subscribeToCloudStore(
       window.removeEventListener('focus', handleForeground);
       window.removeEventListener('pageshow', handleForeground);
       window.removeEventListener('online', handleOnline);
-      window.clearInterval(heartbeatTimer);
     });
   };
 
