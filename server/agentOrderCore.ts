@@ -243,8 +243,10 @@ export function scoreCatalogItem(
   const combinedTokens = combined.split(/\s+/).filter(Boolean);
 
   if (normFull === normQuery) return 1000;
+  if (`${normBrand} ${normFull}`.trim() === normQuery) return 970;
   if (`${normBrand} ${normFlavor}`.trim() === normQuery) return 960;
-  if (normFlavor === normQuery || normBrand === normQuery) return 900;
+  if (normBrand === normQuery) return 900;
+  if (normFlavor === normQuery) return 620;
 
   let score = 0;
   if (normFull.startsWith(normQuery)) score += 320;
@@ -402,21 +404,27 @@ export function matchCatalogByQuery(
   const top = scored[0];
   const second = scored[1];
   const isClearMatch =
-    top.score >= 900 ||
     scored.length === 1 ||
+    (top.score >= 900 && (!second || top.score > second.score)) ||
     (second !== undefined && top.score >= 300 && top.score - second.score >= 120);
+
+  const minCandidateScore = top.score >= 180 ? Math.max(80, Math.round(top.score * 0.45)) : 1;
+  const relevantCandidates = scored
+    .filter((s) => s.score >= minCandidateScore)
+    .slice(0, 12)
+    .map((s) => s.item);
 
   if (isClearMatch) {
     return {
       status: 'matched',
       match: top.item,
-      candidates: scored.slice(0, 6).map((s) => s.item),
+      candidates: relevantCandidates,
     };
   }
 
   return {
     status: 'ambiguous',
-    candidates: scored.slice(0, 6).map((s) => s.item),
+    candidates: relevantCandidates,
   };
 }
 
@@ -636,6 +644,140 @@ export function parseSingleNaturalOrderClause(
   return { query: text, quantity, mode: 'increment' };
 }
 
+export function formatCatalogDisplayName(item: CatalogDocItem): string {
+  const full = item.fullName.trim();
+  const brand = item.brand.trim();
+  if (!brand) return full;
+  const normFull = normalizeText(full);
+  const normBrand = normalizeText(brand);
+  if (!normBrand || normFull.includes(normBrand)) {
+    return full;
+  }
+  return `${brand} — ${full}`;
+}
+
+function buildChoiceOptions(
+  clause: ParsedOrderClause,
+  candidates: CatalogDocItem[]
+): { choices: string[]; choiceCommands: Record<string, string> } {
+  const displayCounts = new Map<string, number>();
+  for (const item of candidates) {
+    const key = formatCatalogDisplayName(item).toLowerCase();
+    displayCounts.set(key, (displayCounts.get(key) || 0) + 1);
+  }
+
+  const choices: string[] = [];
+  const choiceCommands: Record<string, string> = {};
+  const usedLabels = new Set<string>();
+
+  for (const item of candidates) {
+    const baseName = formatCatalogDisplayName(item);
+    const needsDept = (displayCounts.get(baseName.toLowerCase()) || 0) > 1;
+    const itemLabel = needsDept ? `${baseName} [${item.department}]` : baseName;
+
+    let prefix: string;
+    if (clause.mode === 'set' && clause.quantity === 0) {
+      prefix = 'Remove';
+    } else if (clause.mode === 'set') {
+      prefix = `Set ${clause.quantity}`;
+    } else {
+      prefix = `Add ${clause.quantity}`;
+    }
+
+    let fullChoice = `${prefix} • ${itemLabel} (Now: ${item.orderQty})`;
+    if (usedLabels.has(fullChoice)) {
+      fullChoice = `${prefix} • ${itemLabel} [${item.department}] (Now: ${item.orderQty})`;
+    }
+    usedLabels.add(fullChoice);
+    choices.push(fullChoice);
+    choiceCommands[fullChoice] = `select:${item.id}:${clause.mode}:${clause.quantity}`;
+  }
+
+  return { choices, choiceCommands };
+}
+
+function parseExactChoiceCommand(
+  rawCommand: string,
+  catalogItems: CatalogDocItem[]
+): { item: CatalogDocItem; quantity: number; mode: OrderUpdateMode } | null {
+  const trimmed = rawCommand.trim();
+  if (!trimmed) return null;
+
+  // Format A: direct itemId token (select:<itemId>:<mode>:<qty>)
+  const directMatch = trimmed.match(/^select:([a-zA-Z0-9_-]{1,128}):(increment|set):(\d{1,6})$/);
+  if (directMatch) {
+    const targetId = directMatch[1];
+    const mode = directMatch[2] as OrderUpdateMode;
+    const qty = Number.parseInt(directMatch[3], 10);
+    if (
+      !Number.isFinite(qty) ||
+      qty > MAX_QUANTITY ||
+      (mode === 'increment' ? qty < 1 : qty < 0)
+    ) {
+      return null;
+    }
+    const found = catalogItems.find((item) => item.id === targetId);
+    if (found) {
+      return { item: found, quantity: qty, mode };
+    }
+    return null;
+  }
+
+  // Format B: tapped human-readable choice string from iPhone Shortcuts Choose from List
+  let mode: OrderUpdateMode | null = null;
+  let quantity = 0;
+  let rawLabel = '';
+
+  const addMatch = trimmed.match(/^Add\s+(\d{1,6})\s*•\s*(.+?)(?:\s*\(Now:\s*\d+\))?$/i);
+  const setMatch = trimmed.match(/^Set\s+(\d{1,6})\s*•\s*(.+?)(?:\s*\(Now:\s*\d+\))?$/i);
+  const removeMatch = trimmed.match(/^Remove\s*•\s*(.+?)(?:\s*\(Now:\s*\d+\))?$/i);
+
+  if (addMatch) {
+    mode = 'increment';
+    quantity = Number.parseInt(addMatch[1], 10);
+    rawLabel = addMatch[2].trim();
+  } else if (setMatch) {
+    mode = 'set';
+    quantity = Number.parseInt(setMatch[1], 10);
+    rawLabel = setMatch[2].trim();
+  } else if (removeMatch) {
+    mode = 'set';
+    quantity = 0;
+    rawLabel = removeMatch[1].trim();
+  }
+
+  if (!mode || !rawLabel || !Number.isFinite(quantity) || quantity > MAX_QUANTITY) {
+    return null;
+  }
+  if (mode === 'increment' && quantity < 1) return null;
+  if (mode === 'set' && quantity < 0) return null;
+
+  let labelPart = rawLabel;
+  let deptPart: string | null = null;
+  const deptMatch = rawLabel.match(/^(.+?)\s+\[([^\]]+)\]$/);
+  if (deptMatch) {
+    labelPart = deptMatch[1].trim();
+    deptPart = deptMatch[2].trim().toLowerCase();
+  }
+
+  const targetLower = labelPart.toLowerCase();
+  const targetNorm = normalizeText(labelPart);
+
+  const pool = deptPart
+    ? catalogItems.filter((item) => item.department.trim().toLowerCase() === deptPart)
+    : catalogItems;
+  const searchPool = pool.length > 0 ? pool : catalogItems;
+
+  const exact =
+    searchPool.find((item) => formatCatalogDisplayName(item).toLowerCase() === targetLower) ||
+    searchPool.find((item) => item.fullName.trim().toLowerCase() === targetLower) ||
+    searchPool.find((item) => normalizeText(formatCatalogDisplayName(item)) === targetNorm) ||
+    searchPool.find((item) => normalizeText(item.fullName) === targetNorm);
+
+  if (!exact) return null;
+  return { item: exact, quantity, mode };
+}
+
 export async function handleAgentAddOrderItem(params: {
   authHeader: string | undefined;
   body: unknown;
@@ -746,6 +888,48 @@ export async function handleAgentAddOrderItem(params: {
         };
       }
 
+      // First check if this is an exact selection tapped from the iPhone Shortcuts Choose from List menu
+      const exactSelection = parseExactChoiceCommand(rawCommand, catalog.items);
+      if (exactSelection) {
+        const updated = await applyOrderItemUpdate({
+          db,
+          storeId: configuredStoreId,
+          itemId: exactSelection.item.id,
+          quantity: exactSelection.quantity,
+          mode: exactSelection.mode,
+          liveOrderDocId,
+        });
+        if (!updated) {
+          return {
+            status: 404,
+            body: {
+              ok: false,
+              error: 'ITEM_NOT_FOUND',
+              speech: 'Sorry, that product could not be found in your catalog.',
+            },
+          };
+        }
+        const displayName = formatCatalogDisplayName(exactSelection.item);
+        const speech =
+          updated.newQuantity === 0
+            ? `Removed ${displayName} from your order list.`
+            : updated.mode === 'set'
+              ? `Set ${displayName} to ${updated.newQuantity}.`
+              : `Added ${exactSelection.quantity} ${displayName}. Total is now ${updated.newQuantity}.`;
+
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            needsChoice: false,
+            speech,
+            items: [updated],
+            unmatched: [],
+            ambiguous: [],
+          },
+        };
+      }
+
       const rawClauses = rawCommand
         .trim()
         .split(/\s*(?:\n|,|\band\b|\bplus\b)\s*/i)
@@ -771,6 +955,8 @@ export async function handleAgentAddOrderItem(params: {
       const updatedItems: OrderUpdateResult[] = [];
       const unmatched: string[] = [];
       const ambiguous: Array<{ query: string; candidates: Array<{ itemId: string; fullName: string; brand: string }> }> = [];
+      const allChoices: string[] = [];
+      const allChoiceCommands: Record<string, string> = {};
       const speechLines: string[] = [];
 
       for (const clause of parsedClauses) {
@@ -783,14 +969,22 @@ export async function handleAgentAddOrderItem(params: {
         if (matched.status === 'ambiguous') {
           ambiguous.push({
             query: clause.query,
-            candidates: matched.candidates.slice(0, 4).map((c) => ({
+            candidates: matched.candidates.map((c) => ({
               itemId: c.id,
               fullName: c.fullName,
               brand: c.brand,
             })),
           });
-          const names = matched.candidates.slice(0, 3).map((c) => c.fullName).join(', ');
-          speechLines.push(`Multiple items matched ${clause.query}: ${names}.`);
+          const built = buildChoiceOptions(clause, matched.candidates);
+          for (const label of built.choices) {
+            if (!allChoices.includes(label)) {
+              allChoices.push(label);
+              allChoiceCommands[label] = built.choiceCommands[label];
+            }
+          }
+          speechLines.push(
+            `Found ${matched.candidates.length} matches for ${clause.query}. Pick one from the list.`
+          );
           continue;
         }
 
@@ -804,13 +998,14 @@ export async function handleAgentAddOrderItem(params: {
         });
         if (updated) {
           updatedItems.push(updated);
+          const displayName = formatCatalogDisplayName(matched.match!);
           if (updated.newQuantity === 0) {
-            speechLines.push(`Removed ${updated.fullName} from your order list.`);
+            speechLines.push(`Removed ${displayName} from your order list.`);
           } else if (updated.mode === 'set') {
-            speechLines.push(`Set ${updated.fullName} to ${updated.newQuantity}.`);
+            speechLines.push(`Set ${displayName} to ${updated.newQuantity}.`);
           } else {
             speechLines.push(
-              `Added ${clause.quantity} ${updated.fullName}. Total is now ${updated.newQuantity}.`
+              `Added ${clause.quantity} ${displayName}. Total is now ${updated.newQuantity}.`
             );
           }
         }
@@ -819,11 +1014,14 @@ export async function handleAgentAddOrderItem(params: {
       const speech = speechLines.join(' ');
       if (updatedItems.length === 0 && ambiguous.length > 0) {
         return {
-          status: 409,
+          status: 200,
           body: {
             ok: false,
+            needsChoice: true,
             error: 'AMBIGUOUS_MATCH',
             speech,
+            choices: allChoices,
+            choiceCommands: allChoiceCommands,
             ambiguous,
             unmatched,
           },
@@ -834,6 +1032,7 @@ export async function handleAgentAddOrderItem(params: {
           status: 404,
           body: {
             ok: false,
+            needsChoice: false,
             error: 'ITEM_NOT_FOUND',
             speech: speech || 'No matching products were found in your catalog.',
             unmatched,
@@ -841,15 +1040,22 @@ export async function handleAgentAddOrderItem(params: {
         };
       }
 
+      const responseBody: Record<string, unknown> = {
+        ok: true,
+        needsChoice: allChoices.length > 0,
+        speech,
+        items: updatedItems,
+        unmatched,
+        ambiguous,
+      };
+      if (allChoices.length > 0) {
+        responseBody.choices = allChoices;
+        responseBody.choiceCommands = allChoiceCommands;
+      }
+
       return {
         status: 200,
-        body: {
-          ok: true,
-          speech,
-          items: updatedItems,
-          unmatched,
-          ambiguous,
-        },
+        body: responseBody,
       };
     } catch (err) {
       if (isPermissionDeniedError(err)) {
